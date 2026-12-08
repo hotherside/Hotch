@@ -69,6 +69,18 @@ enum SessionHandoffPolicy {
         hasApplication && !hasError && !isTerminated
     }
 
+    /// Whether a session carries enough host identity (`pid` ancestry or a
+    /// named desktop/editor surface) that clicking it can attempt a handoff.
+    static func canAttemptHandoff(pid: Int32?, surface: String?) -> Bool {
+        if pid != nil { return true }
+        switch surface {
+        case "Claude desktop", "Cowork", "Codex app", "VS Code":
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func isKnownHost(_ id: String) -> Bool {
         terminals.contains(id) || editors.contains(id) || desktopApps.contains(id)
             || id.hasPrefix("com.jetbrains.")

@@ -30,6 +30,7 @@ const lift = c => c.map(v => Math.min(1, v + 0.2));
 const BRANDS = {
     claude: {name: 'Claude', accent: rgb(0xF0, 0x86, 0x5F)},
     codex: {name: 'Codex', accent: rgb(0x96, 0x9A, 0xFF), highlight: rgb(0xBF, 0xC1, 0xFF)},
+    gemini: {name: 'Gemini', accent: rgb(0xAC, 0x92, 0xD8), highlight: rgb(0xC9, 0xB6, 0xF2)},
 };
 const WARNING = [1.0, 0.27, 0.23];
 const CPU = [0.39, 0.82, 1.0];
@@ -855,7 +856,7 @@ class HotchIndicator extends PanelMenu.Button {
                 ids.push(s.provider);
         }
         if (!ids.length) {
-            this._page.add_child(label('No AI providers found. Install and sign in to Claude Code or Codex.',
+            this._page.add_child(label('No AI providers found. Install and sign in to Claude Code, Codex or Antigravity.',
                 'hotch-muted hotch-empty'));
             this._page.add_child(this._action('Open Settings', () => this._show('settings')));
             return;
@@ -995,7 +996,7 @@ class HotchIndicator extends PanelMenu.Button {
         this._choice('REFRESH', REFRESH, s.refreshSeconds,
             refreshSeconds => this._ext.updateSettings({refreshSeconds}));
         this._page.add_child(label('PROVIDERS', 'hotch-section'));
-        for (const id of ['claude', 'codex']) {
+        for (const id of ['claude', 'codex', 'gemini']) {
             const enabled = s.providers.includes(id);
             this._page.add_child(this._action(`${enabled ? '✓' : '○'} ${BRANDS[id].name}`, () => {
                 const providers = enabled ? s.providers.filter(p => p !== id) : [...s.providers, id];
@@ -1003,7 +1004,8 @@ class HotchIndicator extends PanelMenu.Button {
             }));
             const u = this._data?.usage?.find(item => item.provider === id);
             const help = id === 'claude' ? 'Install Claude Code and run claude auth login in a terminal.'
-                : 'Install the Codex CLI and run codex login in a terminal.';
+                : id === 'codex' ? 'Install the Codex CLI and run codex login in a terminal.'
+                : 'Install the Antigravity CLI and run agy in a terminal.';
             this._page.add_child(this._paragraph(enabled ? (u?.error ?? (u?.windows.length ? 'Connected' : help)) : 'Disabled — Hotch will not read this provider.'));
         }
         this._page.add_child(label('CLIPBOARD', 'hotch-section'));

@@ -9,7 +9,8 @@ test('invalid stored preferences fall back safely while existing pill position s
     assert.equal(result.home, 'panel');
     assert.equal(result.refreshSeconds, 60);
     assert.equal(result.clipboardEnabled, false);
-    assert.deepEqual(result.providers, ['claude', 'codex']);
+    assert.deepEqual(result.providers, ['claude', 'codex', 'gemini']);
+    assert.deepEqual(normalizeSettings({providers: ['gemini']}).providers, ['gemini']);
     assert.equal(result.pillX, -150);
     assert.equal(normalizeSettings(null).focus.startedAt, null);
     assert.deepEqual(normalizeSettings({providers: []}).providers, []);

@@ -8,7 +8,7 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 **Try it:** [Download for macOS](https://github.com/hotherside/Hotch/releases/latest) · [Build from source](#build-from-source) · [Report a bug](https://github.com/hotherside/Hotch/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
-> **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
+> **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, Google, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
 
 ## New in 2.5
 
@@ -25,13 +25,13 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 ## Features
 
-- Usage windows for Claude and Codex, plus optional balance or usage sources for Grok, Kimi, and DeepSeek.
-- Live Claude Code and Codex session summaries, nested under each provider's usage, with a shortcut to bring the related app to the front. Claude Code sessions also show the step they are on, or the command waiting for your approval. This brings forward the app surface; it does not guarantee opening a particular thread.
+- Usage windows for Claude, Codex, and Gemini, plus optional balance or usage sources for Grok, Kimi, and DeepSeek.
+- Live Claude Code, Codex, and Antigravity session summaries, nested under each provider's usage, with a shortcut to bring the related app to the front. Claude Code sessions also show the step they are on, or the command waiting for your approval. This brings forward the app surface; it does not guarantee opening a particular thread.
 - CPU, memory, network, disk, battery, process, and optional hardware sensor readings.
 - A Focus timer or stopwatch with explicit controls and a persistent clock on your selected companion.
 - Discoverable Backpack mode for keeping agents awake with the lid closed, with one-time helper approval and automatic limits.
 - Optional in-memory clipboard history and brief alerts.
-- Six homes: a tab on the left, right or bottom edge with the readouts you choose (Claude, Codex, Sessions, Memory and CPU, and a running Focus clock); the original Notch view; a floating pill or orb; or the menu bar only.
+- Six homes: a tab on the left, right or bottom edge with the readouts you choose (Claude, Codex, Gemini, Sessions, Memory and CPU, and a running Focus clock); the original Notch view; a floating pill or orb; or the menu bar only.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/screenshots/homes-dark.jpg">
@@ -74,7 +74,7 @@ Prefer to build it yourself? See [Build from source](#build-from-source).
 
 ### Experimental Linux support
 
-Linux has a separate Rust backend and GNOME Shell frontend. It now includes Settings, top-bar/pill/orb/screen-edge placements, light/dark appearance, Focus, and optional in-memory clipboard history on GNOME 48–50. Other Linux desktops use a simpler tray with shared preferences through `hotch settings`. It supports Claude and Codex; macOS-specific integration and additional providers remain unavailable. See the [Linux installation guide and feature matrix](linux/README.md) for the supported combinations and current limitations.
+Linux has a separate Rust backend and GNOME Shell frontend. It now includes Settings, top-bar/pill/orb/screen-edge placements, light/dark appearance, Focus, and optional in-memory clipboard history on GNOME 48–50. Other Linux desktops use a simpler tray with shared preferences through `hotch settings`. It supports Claude, Codex, and Gemini (via Antigravity CLI); macOS-specific integration and additional providers remain unavailable. See the [Linux installation guide and feature matrix](linux/README.md) for the supported combinations and current limitations.
 
 Linux packages and an extension ZIP are built in CI. Published Linux assets are experimental and are separate from the signed/notarized macOS download; check the release's actual attached assets before installing.
 
@@ -92,7 +92,7 @@ The app bundle is created at `build/Hotch.app`. `make run` builds it and launche
 
 ## Connect providers
 
-On first launch, a short welcome letter introduces Hotch. One setup screen then helps you choose placement, detects configured providers, and offers optional clipboard history, and Hotch points to where it now lives when you finish. You can replay the welcome from Settings. Open Settings from the Hotch menu bar item or card to configure providers. Claude reads plan usage through Claude Code, which must be installed and signed in. Codex reads usage and thread metadata through the Codex app-server; the Codex app/CLI and a signed-in account are needed. Grok, Kimi, and DeepSeek are optional and require the corresponding vendor API key; Grok also needs a team ID. Provider credentials are sent to their respective vendor to request usage or balance data. These requests do not run model inference.
+On first launch, a short welcome letter introduces Hotch. One setup screen then helps you choose placement, detects configured providers, and offers optional clipboard history, and Hotch points to where it now lives when you finish. You can replay the welcome from Settings. Open Settings from the Hotch menu bar item or card to configure providers. Claude reads plan usage through Claude Code, which must be installed and signed in. Codex reads usage and thread metadata through the Codex app-server; the Codex app/CLI and a signed-in account are needed. Gemini reads plan usage through the Antigravity CLI (`agy`), which must be installed and signed in. Grok, Kimi, and DeepSeek are optional and require the corresponding vendor API key; Grok also needs a team ID. Provider credentials are sent to their respective vendor to request usage or balance data. These requests do not run model inference.
 
 Data sources and setup details can change with vendor software and account plans. Check the provider's status in Settings if a row cannot connect.
 
@@ -102,7 +102,7 @@ Hotch is local-first: its settings, usage history, and session summaries are sto
 
 The experimental Linux port also asks GitHub's public releases API once a day whether a newer Linux release exists, sending only its version in the User-Agent. It never downloads or installs anything. Turn the check off in its Settings or with `hotch settings set updateChecks false`.
 
-Hotch reads local Claude Code and Codex session metadata to show session titles, status, and context usage. Those local logs may contain conversation content; Hotch parses them locally and does not upload transcripts. Provider requests and the vendor clients remain subject to their own privacy policies.
+Hotch reads local Claude Code, Codex, and Antigravity session metadata to show session titles, status, and context usage. Those local logs may contain conversation content; Hotch parses them locally and does not upload transcripts (Antigravity session titles and states come from `agy conversations list` plus file modification timestamps without reading database contents). Provider requests and the vendor clients remain subject to their own privacy policies.
 
 Optional clipboard history stores up to five recent text items in memory only, truncates long text, and skips pasteboard writes marked concealed, transient, or autogenerated. Quitting or disabling the feature clears its in-memory list. Review [Privacy and data handling](SHARING.md) for more detail.
 

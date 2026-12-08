@@ -34,7 +34,7 @@ struct HotchMoreSettings: View {
                 Text("Show on the tab")
                     .font(.system(size: 12))
                     .padding(.top, 10)
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     ForEach(HotchPrefs.RailReadout.allCases) { readout in
                         Toggle(readout.label, isOn: railBinding(readout))
                             .disabled(!canToggle(readout))
@@ -103,24 +103,39 @@ struct HotchMoreSettings: View {
     private func railBinding(_ readout: HotchPrefs.RailReadout) -> Binding<Bool> {
         Binding(get: { prefs.railReadouts.contains(readout) },
                 set: { on in
-                    if on { prefs.railReadouts.insert(readout) } else { prefs.railReadouts.remove(readout) }
+                    if on {
+                        let shown = prefs.railReadouts.filter { $0.providerID.map(settings.isEnabled) ?? true }
+                        guard shown.count < RailGeometry.maxCount else { return }
+                        prefs.railReadouts.insert(readout)
+                    } else {
+                        prefs.railReadouts.remove(readout)
+                    }
                 })
     }
 
-    /// A provider's readout needs the provider switched on, and the last
-    /// readout left on stays on, so the tab is never empty.
+    /// A provider's readout needs the provider switched on, the last readout
+    /// left on stays on so the tab is never empty, and at most `maxCount`
+    /// active readouts can be selected so nothing ticked is silently dropped.
     private func canToggle(_ readout: HotchPrefs.RailReadout) -> Bool {
         if let id = readout.providerID, !settings.isEnabled(id) { return false }
         let shown = prefs.railReadouts.filter { $0.providerID.map(settings.isEnabled) ?? true }
-        return !(shown == [readout])
+        if shown == [readout] { return false }
+        if !prefs.railReadouts.contains(readout) && shown.count >= RailGeometry.maxCount {
+            return false
+        }
+        return true
     }
 
     private func railHelp(_ readout: HotchPrefs.RailReadout) -> String {
         if let id = readout.providerID, !settings.isEnabled(id) {
             return "Switch \(readout.label) on under AI providers to show its usage here"
         }
+        let shown = prefs.railReadouts.filter { $0.providerID.map(settings.isEnabled) ?? true }
+        if !prefs.railReadouts.contains(readout) && shown.count >= RailGeometry.maxCount {
+            return "The tab holds at most \(RailGeometry.maxCount) readouts; untick another first"
+        }
         switch readout {
-        case .claude, .codex: return "\(readout.label)'s tightest plan window"
+        case .claude, .codex, .gemini: return "\(readout.label)'s tightest plan window"
         case .sessions: return "Live agent sessions; amber while one needs you"
         case .memory: return "Memory used, coloured by pressure"
         case .cpu: return "CPU use"

@@ -46,6 +46,12 @@ enum SessionHandoffCheck {
             hasApplication: true, hasError: false, isTerminated: true))
         check("accepted live application succeeds", SessionHandoffPolicy.launchWasAccepted(
             hasApplication: true, hasError: false, isTerminated: false))
+        check("terminal session without pid is non-actionable", !SessionHandoffPolicy.canAttemptHandoff(
+            pid: nil, surface: "Terminal"))
+        check("terminal session with pid can attempt handoff", SessionHandoffPolicy.canAttemptHandoff(
+            pid: 42, surface: "Terminal"))
+        check("named desktop surface without pid can attempt handoff", SessionHandoffPolicy.canAttemptHandoff(
+            pid: nil, surface: "Codex app"))
         print(failures == 0 ? "Session handoff checks passed." : "\(failures) session handoff checks failed.")
         exit(failures == 0 ? 0 : 1)
     }

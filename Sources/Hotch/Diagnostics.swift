@@ -12,7 +12,7 @@ enum Diagnostics {
     static func run(full: Bool) async {
         var out: [String] = []
         out.append("Hotch diagnostics")
-        out.append("mode: \(full ? "--diag-full (asks Claude Code and the Codex app-server)" : "--diag (local files only)")")
+        out.append("mode: \(full ? "--diag-full (asks Claude Code, Codex app-server and Antigravity CLI)" : "--diag (local files only)")")
         out.append("time: \(ISO8601DateFormatter().string(from: Date()))")
         out.append("")
 
@@ -26,6 +26,10 @@ enum Diagnostics {
         out.append(contentsOf: claudeSessionsReport())
         out.append("")
         out.append(contentsOf: await codexReport(full: full))
+        out.append("")
+        out.append(contentsOf: geminiReport(full: full))
+        out.append("")
+        out.append(contentsOf: geminiParserCheck())
         out.append("")
 
         // Claude transcript scan. Parser check only: this data never reaches the
@@ -297,6 +301,82 @@ enum Diagnostics {
             }
         }
         out.append(String(format: "  elapsed: %.2fs", Date().timeIntervalSince(start)))
+        return out
+    }
+
+    // MARK: - Gemini (Antigravity CLI)
+
+    private static func geminiReport(full: Bool) -> [String] {
+        var out = ["[gemini] usage via Antigravity CLI (Hotch holds no Google credential)"]
+        let installs = AntigravityCLI.installs()
+        if installs.isEmpty {
+            out.append("  agy CLI: not found (~/.local/bin, Homebrew, /usr/local, ~/.gemini/antigravity-cli)")
+        } else {
+            for (index, install) in installs.enumerated() {
+                let link = install.url.path == install.resolved.path ? "" : " -> \(tilde(install.resolved.path))"
+                out.append("  \(index == 0 ? "using" : "also ")  \(install.source)  \(tilde(install.url.path))\(link)")
+            }
+        }
+        out.append("  initialized: \(FileManager.default.fileExists(atPath: GeminiProvider.stateURL.path) ? "yes (installation_id present, not read)" : "no, run agy once")")
+        out.append("  usage floor: \(Int(GeminiProvider.throttle.minimumInterval))s")
+
+        if let resumed = UsageSnapshotCache.shared.snapshot(for: "gemini") {
+            out.append("  resumed from disk: \(resumed.windows.count) window(s), \(Fmt.ago(resumed.asOf) ?? "just now")")
+        } else {
+            out.append("  resumed from disk: nothing usable (no reading, or older than"
+                       + " \(Int(UsageSnapshotCache.maxAge / 60))m)")
+        }
+
+        guard full else {
+            out.append("  agy usage --json: skipped (pass --diag-full)")
+            return out
+        }
+        guard let install = installs.first else { return out }
+
+        let outcome = AntigravityCLI.fetchUsage(install: install)
+        switch outcome {
+        case .notInstalled:
+            out.append("  agy usage --json: agy not found")
+        case .notSignedIn:
+            out.append("  agy usage --json: not signed in")
+        case .failed(let reason):
+            out.append("  agy usage --json: failed, \(reason)")
+        case .reply(let reply):
+            out.append(String(format: "  agy usage --json: answered in %.2fs, groups: %@",
+                              reply.elapsed, reply.groupNames.joined(separator: ", ")))
+        }
+        let usage = GeminiProvider.interpret(outcome,
+                                             cached: UsageSnapshotCache.shared.snapshot(for: "gemini"),
+                                             recordResult: false)
+        out.append(contentsOf: describe(usage).map { "  " + $0 })
+        if let conversations = AntigravityCLI.fetchConversations(install: install) {
+            AntigravitySessionCache.shared.store(conversations)
+            let sessions = SessionScanner.antigravitySessions(conversations, now: Date())
+            out.append("  agy conversations list: \(conversations.count) saved, \(sessions.count) shown as sessions")
+            for session in sessions { out.append("    " + describe(session)) }
+        } else {
+            out.append("  agy conversations list: no answer")
+        }
+        return out
+    }
+
+    private static func geminiParserCheck() -> [String] {
+        let soon = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3 * 3600 + 600))
+        let week = ISO8601DateFormatter().string(from: Date().addingTimeInterval(6 * 86400))
+        let fixture = """
+        {"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+          {"name":"Gemini Models","buckets":[
+            {"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.9589,"reset_time":"\(week)"},
+            {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.8501,"reset_time":"\(soon)"}]},
+          {"name":"Claude and GPT models","buckets":[
+            {"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+            {"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}
+        ]}}}
+        """
+        var out = ["[gemini] agy usage parser check (fixture)"]
+        let outcome = AntigravityCLI.parse(stdout: Data(fixture.utf8))
+        let usage = GeminiProvider.interpret(outcome, cached: nil, recordResult: false)
+        out.append(contentsOf: describe(usage).map { "  " + $0 })
         return out
     }
 

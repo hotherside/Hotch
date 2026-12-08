@@ -405,7 +405,7 @@ struct CompactAITab: View {
         VStack(alignment: .leading, spacing: 8) {
             if groups.isEmpty {
                 Text("No AI accounts switched on").font(.system(size: CT.body, weight: .semibold))
-                Text("Claude Code and Codex sessions appear here as they run.")
+                Text("Claude Code, Codex and Antigravity sessions appear here as they run.")
                     .font(.system(size: CT.caption)).foregroundStyle(HP.text3)
                 Button("Connect an account", action: nav.openSettings).buttonStyle(PillButtonStyle())
             }
@@ -563,19 +563,29 @@ struct CardSessionRow: View {
     private var identity: ProviderIdentity { ProviderIdentity.identity(for: session.providerID) }
     private var live: Bool { session.activity <= .shell }
     private var needsYou: Bool { session.activity == .needsInput }
+    private var canJump: Bool {
+        SessionHandoffPolicy.canAttemptHandoff(pid: session.pid, surface: session.surface)
+    }
 
     var body: some View {
-        Button(action: action) {
-            Group {
-                if live { liveRow } else { quietRow }
-            }
-            .padding(.horizontal, 8)
-            .contentShape(Rectangle())
+        let content = Group {
+            if live { liveRow } else { quietRow }
         }
-        .buttonStyle(RowButtonStyle())
-        .help(needsYou ? (session.waitingFor ?? "Go to the session") : "Open in \(session.surface ?? "its app")")
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens \(session.surface ?? "the session’s app")")
+        .padding(.horizontal, 8)
+        .contentShape(Rectangle())
+
+        if canJump {
+            Button(action: action) {
+                content
+            }
+            .buttonStyle(RowButtonStyle())
+            .help(needsYou ? (session.waitingFor ?? "Go to the session") : "Open in \(session.surface ?? "its app")")
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens \(session.surface ?? "the session’s app")")
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+        }
     }
 
     private var liveRow: some View {

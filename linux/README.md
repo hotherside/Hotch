@@ -9,7 +9,7 @@ The tabs are icons on the right of the card's header; the open page's name and a
 | Tab | Shows | Caption |
 |---|---|---|
 | **Hotch** (home) | A "Needs you" line for each session waiting on input (at most two, only while one waits), AI usage tiles, CPU / memory / battery tiles, a one-click Focus start (15, 25 or 50 minutes, or a stopwatch) and the last two clipboard items. Each block leads to its tab. | Today's date |
-| **AI** | Each provider's usage windows, with that provider's Claude Code or Codex sessions nested underneath. | What the sessions are doing, amber when one needs you |
+| **AI** | Each provider's usage windows, with that provider's Claude Code, Codex or Antigravity sessions nested underneath. | What the sessions are doing, amber when one needs you |
 | **Computer** | CPU, memory and battery. The same tab is called Mac on macOS. | A memory, CPU or battery warning, else how often it updates |
 | **Desk** | Focus (timer or stopwatch, task name, custom duration) and clipboard history. | The running Focus clock, else what Desk holds |
 
@@ -19,7 +19,7 @@ Linux reads no temperatures, so home's third computer tile is the battery where 
 
 | Feature | GNOME Shell 48–50 | Other Linux desktops |
 |---|---|---|
-| Claude / Codex usage, resets and plan names | Yes | Tray and CLI |
+| Claude / Codex / Gemini usage, resets and plan names | Yes | Tray and CLI |
 | Codex approval/input state | When reported by the local app-server | Same backend |
 | Four-tab card (Hotch, AI, Computer, Desk) | Yes | No; the tray menu lists the readings |
 | Settings and provider controls | Settings page and CLI | CLI |
@@ -97,7 +97,7 @@ Preferences are shared with the tray and CLI in `$XDG_CONFIG_HOME/hotch/gnome.js
 hotch settings
 hotch settings set displayMode remaining
 hotch settings set refreshSeconds 120
-hotch settings set providers '["claude","codex"]'
+hotch settings set providers '["claude","codex","gemini"]'
 hotch settings set providers '[]'  # local tools only; no provider reads
 ```
 
@@ -127,6 +127,7 @@ The last check time and result are cached in `$XDG_CACHE_HOME/hotch/update.json`
 
 - **Claude** needs Claude Code installed and signed in (`claude` on `PATH`, `~/.local/bin` or `~/.claude/local`). Sign in with `claude auth login` in a terminal. Usage uses its `get_usage` request.
 - **Codex** needs the Codex CLI installed and signed in (`codex login`). Usage uses `codex app-server`.
+- **Gemini** needs the Antigravity CLI installed and signed in (`agy` on `PATH`, `~/.local/bin`, `~/.gemini/antigravity-cli/bin` or `~/.antigravity/antigravity/bin`). Usage uses `agy usage --json`, and session summaries use `agy conversations list` plus stat-only modification times on `~/.gemini/antigravity-cli/conversations/*.db(.wal)`.
 
 Disabled providers are not launched or scanned. These are account-metering and local metadata reads; no model prompt is submitted. No provider credential is stored by the Linux port.
 
@@ -180,4 +181,4 @@ For nested-shell screenshots, the development preview opens each tab and Setting
 HOTCH_PREVIEW=/tmp/hotch dbus-run-session -- gnome-shell --devkit --wayland
 ```
 
-The Rust parsers mirror `Sources/Hotch/Providers/ClaudeCodeBridge.swift`, `CodexAppServer.swift` and `SessionMonitor.swift`; update both implementations when vendor shapes change. The tray label currently uses a pinned `ksni` fork for Ubuntu's Ayatana label extension; remove the patch after a compatible upstream release is available.
+The Rust parsers mirror `Sources/Hotch/Providers/ClaudeCodeBridge.swift`, `CodexAppServer.swift`, `AntigravityCLI.swift` and `SessionMonitor.swift`; update both implementations when vendor shapes change. The tray label currently uses a pinned `ksni` fork for Ubuntu's Ayatana label extension; remove the patch after a compatible upstream release is available.

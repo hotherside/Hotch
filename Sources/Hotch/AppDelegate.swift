@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store = UsageStore(providers: [
             ClaudeProvider(),
             CodexProvider(),
+            GeminiProvider(),
             GrokProvider(),
             KimiProvider(),
             DeepSeekProvider(),

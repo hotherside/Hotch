@@ -82,12 +82,13 @@ final class HotchPrefs: ObservableObject {
 
     /// What the screen-edge tab can show, one slot each, in this order.
     enum RailReadout: String, CaseIterable, Identifiable {
-        case claude, codex, sessions, memory, cpu
+        case claude, codex, gemini, sessions, memory, cpu
         var id: String { rawValue }
         var label: String {
             switch self {
             case .claude: return "Claude"
             case .codex: return "Codex"
+            case .gemini: return "Gemini"
             case .sessions: return "Sessions"
             case .memory: return "Memory"
             case .cpu: return "CPU"
@@ -96,7 +97,7 @@ final class HotchPrefs: ObservableObject {
         /// The provider a usage readout belongs to, which must be switched on.
         var providerID: String? {
             switch self {
-            case .claude, .codex: return rawValue
+            case .claude, .codex, .gemini: return rawValue
             default: return nil
             }
         }
@@ -129,7 +130,7 @@ final class HotchPrefs: ObservableObject {
         shortcutEnabled = defaults.object(forKey: Keys.shortcut) as? Bool ?? true
         railReadouts = defaults.stringArray(forKey: Keys.railReadouts)
             .map { Set($0.compactMap(RailReadout.init(rawValue:))) }
-            ?? [.claude, .codex, .sessions, .memory]
+            ?? [.claude, .codex, .gemini, .sessions, .memory]
         railFocusClock = defaults.object(forKey: Keys.railFocusClock) as? Bool ?? true
     }
 

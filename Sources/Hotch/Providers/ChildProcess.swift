@@ -32,6 +32,9 @@ enum ChildProcess {
                     "CLAUDE_AGENT_SDK_VERSION", "CLAUDE_CODE_SESSION_ID"] {
             env[key] = nil
         }
+        for key in env.keys where key.hasPrefix("ANTIGRAVITY_") {
+            env[key] = nil
+        }
         env["PWD"] = directory?.path
         env["OLDPWD"] = nil
         env["NO_COLOR"] = "1"

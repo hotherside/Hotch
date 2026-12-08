@@ -88,10 +88,9 @@ final class AppSettings: ObservableObject {
     /// install that could not produce a number and that nobody had asked for.
     static let legacyDefaultEnabled: Set<String> = ["claude", "codex"]
 
-    /// Providers that have been removed from the app. Gemini went on 20 Oct
-    /// 2026: Google ended Google sign-in for individual Gemini CLI users on
-    /// 18 Jun 2026, which was the only thing the provider could read.
-    static let retiredProviderIDs: Set<String> = ["gemini"]
+    /// Providers that have been removed from the app. Kept empty now that
+    /// Gemini returned via the Antigravity CLI (`agy usage --json`).
+    static let retiredProviderIDs: Set<String> = []
 
     /// Providers shown in the panel. Stored as the enabled set so a provider
     /// that needs setup does not appear as an empty row on first launch.

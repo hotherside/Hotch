@@ -1,6 +1,7 @@
-//! Live Claude Code and Codex sessions, from the files the CLIs already keep.
-//! Port of the parts of Sources/Hotch/Providers/SessionMonitor.swift a glance
-//! needs. Only names and states are read; transcript text never leaves here.
+//! Live Claude Code, Codex and Antigravity sessions, from the files and
+//! metadata the CLIs already keep. Port of the parts of
+//! Sources/Hotch/Providers/SessionMonitor.swift a glance needs. Only names and
+//! states are read; transcript text never leaves here.
 
 use crate::usage::{self, home};
 use serde_json::{Value, json};
@@ -74,6 +75,9 @@ pub fn scan() -> Vec<Session> {
     if providers.iter().any(|p| p == "codex") {
         let threads = usage::codex_threads().unwrap_or_default();
         out.extend(codex_sessions(&home().join(".codex"), now, &threads));
+    }
+    if providers.iter().any(|p| p == "gemini") {
+        out.extend(gemini_sessions(&home().join(".gemini/antigravity-cli"), now));
     }
     out.sort_by(|a, b| a.activity.cmp(&b.activity).then(b.last_event.cmp(&a.last_event)));
     out.truncate(MAX_SESSIONS);
@@ -352,6 +356,134 @@ fn find_key(v: &Value, key: &str) -> Option<String> {
     }
 }
 
+// MARK: - Gemini (Antigravity CLI)
+
+fn gemini_sessions(root: &Path, now: SystemTime) -> Vec<Session> {
+    let Some(bin) = usage::locate_agy() else {
+        return vec![];
+    };
+    let mut cmd = usage::agy_command(&bin);
+    cmd.args(["conversations", "list", "--limit", "0", "--sort", "age"]);
+    let Ok((0, stdout, _)) = usage::run_command_timeout(&mut cmd, Duration::from_secs(5)) else {
+        return vec![];
+    };
+    parse_antigravity_conversations(&stdout, root, now)
+}
+
+/// Parses `agy conversations list --limit 0 --sort age` table rows:
+/// `ID  SIZE  YYYY-MM-DD HH:MM  active|idle  TITLE`
+/// Prefers stat-only `.db` / `.db-wal` modification times when present so
+/// activity reflects sub-minute writes without reading any database content.
+fn parse_antigravity_conversations(stdout: &str, root: &Path, now: SystemTime) -> Vec<Session> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for raw in stdout.lines() {
+        let line = raw.trim();
+        let Some((id, is_active, parsed_ts, title)) = parse_conversation_row(line) else {
+            continue;
+        };
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let last_event = antigravity_conversation_mtime(root, &id).unwrap_or(parsed_ts);
+        let age = now.duration_since(last_event).unwrap_or_default();
+        let activity = if is_active {
+            if age < ACTIVE_WINDOW {
+                Activity::Working
+            } else {
+                Activity::Waiting
+            }
+        } else if age < RECENT_CUTOFF {
+            Activity::Ended
+        } else {
+            continue;
+        };
+        let name = if title.is_empty() || title.eq_ignore_ascii_case("(untitled)") {
+            "Antigravity session".into()
+        } else {
+            title
+        };
+        out.push(Session {
+            id,
+            provider: "gemini",
+            name,
+            project: String::new(),
+            activity,
+            waiting_for: None,
+            last_event,
+        });
+    }
+    out
+}
+
+fn parse_conversation_row(line: &str) -> Option<(String, bool, SystemTime, String)> {
+    let mut tokens: Vec<(usize, usize, &str)> = Vec::new();
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        tokens.push((start, i, &line[start..i]));
+    }
+    if tokens.len() < 5 {
+        return None;
+    }
+    let id = tokens[0].2;
+    if id.len() < 8 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    // Find `YYYY-MM-DD HH:MM active|idle` after the variable-width size column.
+    for idx in 2..tokens.len().saturating_sub(2) {
+        let Some(secs) = parse_ymd_hm(tokens[idx].2, tokens[idx + 1].2) else {
+            continue;
+        };
+        let state = tokens[idx + 2].2;
+        let is_active = if state.eq_ignore_ascii_case("active") {
+            true
+        } else if state.eq_ignore_ascii_case("idle") {
+            false
+        } else {
+            continue;
+        };
+        let title = line[tokens[idx + 2].1..].trim().to_string();
+        return Some((id.to_string(), is_active, epoch(secs as f64), title));
+    }
+    None
+}
+
+fn parse_ymd_hm(date_tok: &str, time_tok: &str) -> Option<i64> {
+    let db = date_tok.as_bytes();
+    let tb = time_tok.as_bytes();
+    if db.len() != 10 || db[4] != b'-' || db[7] != b'-' || tb.len() != 5 || tb[2] != b':' {
+        return None;
+    }
+    let y = date_tok.get(0..4)?.parse::<i64>().ok()?;
+    let mo = date_tok.get(5..7)?.parse::<i64>().ok()?;
+    let d = date_tok.get(8..10)?.parse::<i64>().ok()?;
+    let h = time_tok.get(0..2)?.parse::<i64>().ok()?;
+    let mi = time_tok.get(3..5)?.parse::<i64>().ok()?;
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 {
+        return None;
+    }
+    Some(usage::days_from_civil(y, mo, d) * 86400 + h * 3600 + mi * 60)
+}
+
+fn antigravity_conversation_mtime(root: &Path, id: &str) -> Option<SystemTime> {
+    let dir = root.join("conversations");
+    [dir.join(format!("{id}.db")), dir.join(format!("{id}.db-wal"))]
+        .iter()
+        .filter_map(|p| mtime(p))
+        .max()
+}
+
 // MARK: - Shared
 
 /// Cowork runs sessions in generated worktrees under the project; the project
@@ -462,5 +594,49 @@ mod tests {
     fn names_and_dates() {
         assert_eq!(project_name("/home/a/Hotch/.claude/worktrees/upbeat-x"), "Hotch");
         assert_eq!(project_name("/home/a/Hotch/"), "Hotch");
+    }
+
+    #[test]
+    fn antigravity_conversations_map_states_and_stat_mtime() {
+        let root = std::env::temp_dir().join(format!("hotch-agy-test-{}", std::process::id()));
+        let convs = root.join("conversations");
+        fs::create_dir_all(&convs).unwrap();
+        let active_id = "edcccd1c-afcd-4d7a-9556-95cde108b89d";
+        fs::write(convs.join(format!("{active_id}.db-wal")), b"").unwrap();
+
+        let table = format!(
+            "\
+ID                                    SIZE      MODIFIED          STATUS  TITLE
+{active_id}  8.5 MB    2026-01-01 00:00  active  Add Gemini support
+aaaaaaaa-1111-2222-3333-444444444444  42KB      2026-10-26 13:55  active  (untitled)
+bbbbbbbb-1111-2222-3333-444444444444  12 KB     2026-10-26 12:00  idle    Older finished run
+cccccccc-1111-2222-3333-444444444444  12 KB     2026-10-20 12:00  idle    Too old
+"
+        );
+        let now = SystemTime::now();
+        let live = parse_antigravity_conversations(&table, &root, now);
+        let first = live.iter().find(|s| s.id == active_id).unwrap();
+        assert_eq!(first.provider, "gemini");
+        assert_eq!(first.name, "Add Gemini support");
+        assert_eq!(first.activity, Activity::Working);
+
+        // Deterministic timestamp check without `.db` files on disk.
+        let fixed_now = epoch(usage::parse_rfc3339("2026-10-26T14:00:00Z").unwrap() as f64);
+        let empty = root.join("missing");
+        let fixed = parse_antigravity_conversations(&table, &empty, fixed_now);
+        let untitled = fixed
+            .iter()
+            .find(|s| s.id == "aaaaaaaa-1111-2222-3333-444444444444")
+            .unwrap();
+        assert_eq!(untitled.name, "Antigravity session");
+        assert_eq!(untitled.activity, Activity::Waiting);
+        let ended = fixed
+            .iter()
+            .find(|s| s.id == "bbbbbbbb-1111-2222-3333-444444444444")
+            .unwrap();
+        assert_eq!(ended.activity, Activity::Ended);
+        assert!(fixed.iter().all(|s| s.id != "cccccccc-1111-2222-3333-444444444444"));
+
+        fs::remove_dir_all(root).unwrap();
     }
 }

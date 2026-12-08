@@ -68,6 +68,19 @@ enum ProviderCatalog {
                              command: "codex")
             }
         })),
+        ProviderConfig(id: "gemini", name: "Gemini", auth: .cli(status: {
+            switch GeminiProvider.readiness() {
+            case .ready:
+                return .init(text: "Reading usage from Antigravity CLI.", ready: true)
+            case .cliMissing:
+                return .init(text: "Antigravity CLI (agy) not found. Install it, then run agy to sign in.",
+                             ready: false)
+            case .notSignedIn:
+                return .init(text: "Antigravity CLI installed, but not signed in. Run this once:",
+                             ready: false,
+                             command: "agy")
+            }
+        })),
         ProviderConfig(id: "grok", name: "Grok", auth: .apiKey(
             placeholder: "xAI management key (billing read)",
             consoleName: "console.x.ai",
@@ -308,7 +321,7 @@ struct SettingsView: View {
             // Answers two questions that were previously left to be inferred from a
             // blank row: why a CLI is involved at all, and why a provider is on or
             // off without the user having touched the switch.
-            Text("Claude and Codex use your existing CLI sign-ins to read usage. No prompts are sent. Turn off a provider to hide its row.")
+            Text("Claude, Codex and Gemini use your existing CLI sign-ins to read usage. No prompts are sent. Turn off a provider to hide its row.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -384,7 +397,7 @@ struct SettingsView: View {
             }
             .padding(.top, 2)
 
-            Text("Provider requests also respect their minimum polling intervals. API keys stay in Hotch’s support folder and are sent only to their provider. Claude and Codex keep their own sign-in credentials.")
+            Text("Provider requests also respect their minimum polling intervals. API keys stay in Hotch’s support folder and are sent only to their provider. Claude, Codex and Gemini keep their own sign-in credentials.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
