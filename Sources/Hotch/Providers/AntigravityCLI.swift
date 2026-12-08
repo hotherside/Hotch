@@ -494,6 +494,9 @@ final class AntigravitySessionCache: @unchecked Sendable {
     static let shared = AntigravitySessionCache()
 
     static let refreshInterval: TimeInterval = 30
+    /// Maximum age for cached liveness before failed refreshes expire it so a
+    /// closed conversation cannot remain pinned as active indefinitely.
+    static let maxAge: TimeInterval = 5 * 60
 
     private let lock = NSLock()
     private var conversations: [AntigravityCLI.Conversation] = []
@@ -504,7 +507,12 @@ final class AntigravitySessionCache: @unchecked Sendable {
     func current(now: Date = Date(), refresh: Bool = true)
         -> (conversations: [AntigravityCLI.Conversation], fetchedAt: Date?) {
         lock.lock()
-        let snapshot = (conversations, fetchedAt)
+        let fresh = fetchedAt.map { now.timeIntervalSince($0) < Self.maxAge } ?? false
+        if !fresh && fetchedAt != nil {
+            conversations = []
+            fetchedAt = nil
+        }
+        let snapshot: ([AntigravityCLI.Conversation], Date?) = fresh ? (conversations, fetchedAt) : ([], nil)
         let due = refresh && !inFlight
             && (lastAttempt.map { now.timeIntervalSince($0) >= Self.refreshInterval } ?? true)
         if due {
@@ -523,25 +531,39 @@ final class AntigravitySessionCache: @unchecked Sendable {
 
     @discardableResult
     func refreshNow() -> [AntigravityCLI.Conversation]? {
-        let fetched = GeminiProvider.readiness() == .ready
-            ? AntigravityCLI.fetchConversations()
-            : nil
+        let ready = GeminiProvider.readiness() == .ready
+        let fetched = ready ? AntigravityCLI.fetchConversations() : nil
+        let now = Date()
         lock.lock()
-        if let fetched {
+        if !ready {
+            conversations = []
+            fetchedAt = nil
+        } else if let fetched {
             conversations = fetched
-            fetchedAt = Date()
+            fetchedAt = now
+        } else if let prior = fetchedAt, now.timeIntervalSince(prior) >= Self.maxAge {
+            conversations = []
+            fetchedAt = nil
         }
         inFlight = false
-        lastAttempt = Date()
+        lastAttempt = now
         lock.unlock()
         return fetched
     }
 
-    func store(_ fetched: [AntigravityCLI.Conversation]) {
+    func store(_ fetched: [AntigravityCLI.Conversation], at now: Date = Date()) {
         lock.lock()
         conversations = fetched
-        fetchedAt = Date()
-        lastAttempt = Date()
+        fetchedAt = now
+        lastAttempt = now
+        lock.unlock()
+    }
+
+    func clear() {
+        lock.lock()
+        conversations = []
+        fetchedAt = nil
+        lastAttempt = nil
         lock.unlock()
     }
 }

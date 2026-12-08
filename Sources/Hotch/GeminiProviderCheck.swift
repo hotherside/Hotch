@@ -187,6 +187,16 @@ enum GeminiProviderCheck {
         check("recent idle session (<12h) maps to .ended",
               sessions.first(where: { $0.id == "ad14c8c2-dad8-42f5-8acf-c16e1f5b2929" })?.activity == .ended)
 
+        let sessionCache = AntigravitySessionCache()
+        sessionCache.store(convs, at: fakeNow)
+        check("session cache returns conversations while fresh",
+              sessionCache.current(now: fakeNow.addingTimeInterval(AntigravitySessionCache.maxAge - 1),
+                                   refresh: false).conversations.count == 4)
+        let expired = sessionCache.current(now: fakeNow.addingTimeInterval(AntigravitySessionCache.maxAge + 1),
+                                           refresh: false)
+        check("session cache expires stale liveness past maxAge",
+              expired.conversations.isEmpty && expired.fetchedAt == nil)
+
         GeminiProvider.lastVerdict.clear()
         GeminiProvider.throttle.reset()
 

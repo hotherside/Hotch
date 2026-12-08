@@ -1005,6 +1005,10 @@ enum SessionScanner {
     private static func geminiSessions(now: Date,
                                        excludingIDs: Set<String>,
                                        refreshConversations: Bool) -> [AgentSession] {
+        guard GeminiProvider.readiness() == .ready else {
+            AntigravitySessionCache.shared.clear()
+            return []
+        }
         let cached = AntigravitySessionCache.shared.current(now: now, refresh: refreshConversations)
         guard cached.fetchedAt != nil else { return [] }
         return antigravitySessions(cached.conversations,
