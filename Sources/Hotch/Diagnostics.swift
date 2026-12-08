@@ -349,6 +349,14 @@ enum Diagnostics {
                                              cached: UsageSnapshotCache.shared.snapshot(for: "gemini"),
                                              recordResult: false)
         out.append(contentsOf: describe(usage).map { "  " + $0 })
+        if let conversations = AntigravityCLI.fetchConversations(install: install) {
+            AntigravitySessionCache.shared.store(conversations)
+            let sessions = SessionScanner.antigravitySessions(conversations, now: Date())
+            out.append("  agy conversations list: \(conversations.count) saved, \(sessions.count) shown as sessions")
+            for session in sessions { out.append("    " + describe(session)) }
+        } else {
+            out.append("  agy conversations list: no answer")
+        }
         return out
     }
 

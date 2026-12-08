@@ -94,6 +94,7 @@ enum AntigravityCLI {
 
     struct UsageReply: Sendable, Equatable {
         var windows: [UsageWindow]
+        var plan: String?
         var extras: [String]
         var groupNames: [String]
         var elapsed: TimeInterval
@@ -241,7 +242,11 @@ enum AntigravityCLI {
             }
         }
 
+        let rawPlan = JSONWalk.string(data["plan"])
+            ?? JSONWalk.string(data["tier"])
+            ?? JSONWalk.string(root["plan"])
         return .reply(UsageReply(windows: WindowRank.sorted(windows),
+                                 plan: PlanName.display(rawPlan),
                                  extras: [],
                                  groupNames: groupNames,
                                  elapsed: elapsed))
@@ -396,6 +401,148 @@ enum AntigravityCLI {
             "no credentials",
         ]
         return markers.contains { lower.contains($0) }
+    }
+
+    // MARK: - Conversations (sessions)
+
+    /// One conversation row as `agy conversations list --limit 0 --sort age` prints it.
+    struct Conversation: Sendable, Hashable {
+        var id: String
+        var title: String
+        var modifiedAt: Date
+        var isActive: Bool
+    }
+
+    /// Lists local Antigravity CLI conversations without reading any transcript
+    /// content. Runs in ~60ms with no network traffic.
+    static func fetchConversations(install: Install? = nil, timeout: TimeInterval = 5) -> [Conversation]? {
+        guard let install = install ?? locate() else { return nil }
+
+        let process = Process()
+        process.executableURL = install.url
+        process.arguments = ["conversations", "list", "--limit", "0", "--sort", "age"]
+        process.currentDirectoryURL = workDirectory()
+        process.environment = ChildProcess.environment(binary: install.url,
+                                                       directory: process.currentDirectoryURL)
+
+        let output = Pipe(), errors = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = errors
+        _ = StderrCollector(pipe: errors)
+
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+
+        let timedOut = TimeoutBox()
+        let watchdog = DispatchWorkItem {
+            if process.isRunning {
+                timedOut.mark()
+                ChildProcess.stop(process)
+            }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+
+        let stdoutData = (try? output.fileHandleForReading.readToEnd()) ?? Data()
+        process.waitUntilExit()
+        watchdog.cancel()
+
+        guard !timedOut.isSet, process.terminationStatus == 0 else { return nil }
+        return parseConversations(stdout: String(decoding: stdoutData, as: UTF8.self))
+    }
+
+    /// Parses the fixed-column table printed by `agy conversations list`:
+    /// `ID  SIZE  YYYY-MM-DD HH:MM  active|idle  TITLE`
+    static func parseConversations(stdout: String, timeZone: TimeZone = .current) -> [Conversation] {
+        let pattern = #"^([0-9A-Za-z_-]{8,})\s+\S+(?:\s+[A-Za-z]+)?\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s+(active|idle)\s*(.*)$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return []
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+
+        var out: [Conversation] = []
+        for rawLine in stdout.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespaces)
+            let range = NSRange(line.startIndex..., in: line)
+            guard let match = regex.firstMatch(in: line, range: range),
+                  let idRange = Range(match.range(at: 1), in: line),
+                  let dateRange = Range(match.range(at: 2), in: line),
+                  let statusRange = Range(match.range(at: 3), in: line),
+                  let titleRange = Range(match.range(at: 4), in: line),
+                  let modified = formatter.date(from: String(line[dateRange])) else { continue }
+
+            let id = String(line[idRange])
+            let isActive = line[statusRange].lowercased() == "active"
+            let rawTitle = line[titleRange].trimmingCharacters(in: .whitespaces)
+            let title = (rawTitle.isEmpty || rawTitle == "(untitled)") ? "Antigravity session" : rawTitle
+            out.append(Conversation(id: id, title: title, modifiedAt: modified, isActive: isActive))
+        }
+        return out
+    }
+}
+
+/// Caches `agy conversations list` for `SessionScanner`, mirroring
+/// `CodexThreadCache`: scans stay cheap and refresh in the background at most
+/// every 30 seconds.
+final class AntigravitySessionCache: @unchecked Sendable {
+    static let shared = AntigravitySessionCache()
+
+    static let refreshInterval: TimeInterval = 30
+
+    private let lock = NSLock()
+    private var conversations: [AntigravityCLI.Conversation] = []
+    private var fetchedAt: Date?
+    private var lastAttempt: Date?
+    private var inFlight = false
+
+    func current(now: Date = Date(), refresh: Bool = true)
+        -> (conversations: [AntigravityCLI.Conversation], fetchedAt: Date?) {
+        lock.lock()
+        let snapshot = (conversations, fetchedAt)
+        let due = refresh && !inFlight
+            && (lastAttempt.map { now.timeIntervalSince($0) >= Self.refreshInterval } ?? true)
+        if due {
+            inFlight = true
+            lastAttempt = now
+        }
+        lock.unlock()
+
+        if due {
+            DispatchQueue.global(qos: .utility).async { [self] in
+                _ = refreshNow()
+            }
+        }
+        return snapshot
+    }
+
+    @discardableResult
+    func refreshNow() -> [AntigravityCLI.Conversation]? {
+        let fetched = GeminiProvider.readiness() == .ready
+            ? AntigravityCLI.fetchConversations()
+            : nil
+        lock.lock()
+        if let fetched {
+            conversations = fetched
+            fetchedAt = Date()
+        }
+        inFlight = false
+        lastAttempt = Date()
+        lock.unlock()
+        return fetched
+    }
+
+    func store(_ fetched: [AntigravityCLI.Conversation]) {
+        lock.lock()
+        conversations = fetched
+        fetchedAt = Date()
+        lastAttempt = Date()
+        lock.unlock()
     }
 }
 

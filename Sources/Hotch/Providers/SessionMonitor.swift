@@ -206,6 +206,9 @@ enum SessionScanner {
         sessions += codexSessions(now: now,
                                   excludingIDs: Set(sessions.map(\.id)),
                                   refreshThreads: refreshCodexThreads)
+        sessions += geminiSessions(now: now,
+                                   excludingIDs: Set(sessions.map(\.id)),
+                                   refreshConversations: refreshCodexThreads)
 
         // Needs-input first, then working, then waiting, then the recently
         // finished — and newest first within each. The list is capped, so the
@@ -991,6 +994,68 @@ enum SessionScanner {
             }
         }
         return out
+    }
+
+    // MARK: Gemini (Antigravity CLI)
+
+    private static var antigravityConversationsRoot: URL {
+        FS.home.appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true)
+    }
+
+    private static func geminiSessions(now: Date,
+                                       excludingIDs: Set<String>,
+                                       refreshConversations: Bool) -> [AgentSession] {
+        let cached = AntigravitySessionCache.shared.current(now: now, refresh: refreshConversations)
+        guard cached.fetchedAt != nil else { return [] }
+        return antigravitySessions(cached.conversations,
+                                   now: now,
+                                   excludingIDs: excludingIDs,
+                                   fileModifiedAt: antigravityConversationMtime(id:))
+    }
+
+    /// Stat-only mtime lookup on Antigravity's local conversation store so
+    /// active sessions get second-level freshness without reading any content.
+    private static func antigravityConversationMtime(id: String) -> Date? {
+        guard !id.isEmpty, !id.contains("/"), !id.contains("..") else { return nil }
+        let fm = FileManager.default
+        let db = antigravityConversationsRoot.appendingPathComponent("\(id).db")
+        let wal = antigravityConversationsRoot.appendingPathComponent("\(id).db-wal")
+        let dates = [db, wal].compactMap { url -> Date? in
+            guard fm.fileExists(atPath: url.path) else { return nil }
+            let mtime = FS.modificationDate(url)
+            return mtime > .distantPast ? mtime : nil
+        }
+        return dates.max()
+    }
+
+    static func antigravitySessions(_ conversations: [AntigravityCLI.Conversation],
+                                    now: Date,
+                                    excludingIDs: Set<String> = [],
+                                    fileModifiedAt: (String) -> Date? = { _ in nil }) -> [AgentSession] {
+        conversations.compactMap { conv -> AgentSession? in
+            guard !excludingIDs.contains(conv.id) else { return nil }
+            let lastEvent = [conv.modifiedAt, fileModifiedAt(conv.id)].compactMap { $0 }.max() ?? conv.modifiedAt
+            let age = now.timeIntervalSince(lastEvent)
+            let activity: AgentSession.Activity
+            if conv.isActive {
+                activity = age < activeWindow ? .working : .waiting
+            } else {
+                guard age < recentCutoff else { return nil }
+                activity = .ended
+            }
+            return AgentSession(
+                id: conv.id,
+                providerID: "gemini",
+                name: conv.title,
+                projectName: "",
+                activity: activity,
+                lastEventAt: lastEvent,
+                startedAt: nil,
+                contextTokens: nil,
+                contextLimit: nil,
+                surface: "Terminal"
+            )
+        }
     }
 
     /// id → thread name, from the tail of the session index. The index is

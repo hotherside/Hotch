@@ -180,7 +180,15 @@ extension ProviderUsage: Identifiable {
 protocol UsageProvider: Sendable {
     var id: String { get }
     var displayName: String { get }
+    /// Maximum time `UsageStore` waits for a single refresh before keeping the
+    /// previous reading. CLI providers that boot a local server on demand can
+    /// ask for more headroom without slowing down faster siblings.
+    var fetchTimeout: TimeInterval { get }
     func fetch() async -> ProviderUsage?
+}
+
+extension UsageProvider {
+    var fetchTimeout: TimeInterval { 5 }
 }
 
 // MARK: - Sorting
@@ -310,23 +318,30 @@ final class UsageStore: ObservableObject {
     func refresh() async {
         isRefreshing = true
         let providers = self.activeProviders
+        let previous = Dictionary(uniqueKeysWithValues: usages.map { ($0.providerID, $0) })
         let fetched: [String: ProviderUsage] = await withTaskGroup(of: ProviderUsage?.self) { group in
             for provider in providers {
+                let timeout = provider.fetchTimeout
                 group.addTask {
-                    await UsageStore.fetch(provider, timeout: 5)
+                    await UsageStore.fetch(provider, timeout: timeout)
                 }
             }
             var map: [String: ProviderUsage] = [:]
             for await result in group {
-                if let result { map[result.providerID] = result }
+                guard var usage = result else { continue }
+                usage.windows = WindowRank.sorted(usage.windows)
+                map[usage.providerID] = usage
+                // Publish each provider as soon as it answers so a slower CLI
+                // fetch never holds up faster providers on screen.
+                if let index = usages.firstIndex(where: { $0.providerID == usage.providerID }) {
+                    usages[index] = usage
+                }
             }
             return map
         }
 
-        let previous = Dictionary(uniqueKeysWithValues: usages.map { ($0.providerID, $0) })
         usages = providers.map { provider in
-            if var usage = fetched[provider.id] {
-                usage.windows = WindowRank.sorted(usage.windows)
+            if let usage = fetched[provider.id] {
                 return usage
             }
             // A fetch that timed out or errored keeps whatever the row was

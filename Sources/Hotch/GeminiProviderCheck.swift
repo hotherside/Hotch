@@ -120,6 +120,73 @@ enum GeminiProviderCheck {
         let onMissing = GeminiProvider.interpret(.notInstalled, cached: cached, recordResult: false)
         check("notInstalled flags needsSetup", onMissing.windows.isEmpty && onMissing.needsSetup)
 
+        // 5b. Authoritative empty reply stores empty verdict; signed-out verdict expires / invalidates.
+        let emptyReply = AntigravityCLI.UsageReply(windows: [], plan: nil, extras: [], groupNames: [], elapsed: 0)
+        let onEmpty = GeminiProvider.interpret(.reply(emptyReply), cached: cached, recordResult: false)
+        check("authoritative empty reply replaces old windows and retains empty verdict",
+              onEmpty.windows.isEmpty && GeminiProvider.lastVerdict.value?.windows.isEmpty == true)
+
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let mtime0 = Date(timeIntervalSince1970: 1_799_999_000)
+        GeminiProvider.lastVerdict.set(GeminiProvider().notSignedIn(),
+                                       signedOut: true,
+                                       now: t0,
+                                       stateModifiedAt: mtime0)
+        check("fresh signed-out verdict is active immediately",
+              GeminiProvider.lastVerdict.isNotSignedIn(now: t0.addingTimeInterval(10), stateModifiedAt: mtime0))
+        check("signed-out verdict clears when state file mtime advances",
+              !GeminiProvider.lastVerdict.isNotSignedIn(now: t0.addingTimeInterval(10),
+                                                        stateModifiedAt: mtime0.addingTimeInterval(5)))
+        GeminiProvider.lastVerdict.set(GeminiProvider().notSignedIn(),
+                                       signedOut: true,
+                                       now: t0,
+                                       stateModifiedAt: mtime0)
+        check("signed-out verdict expires after TTL",
+              !GeminiProvider.lastVerdict.isNotSignedIn(
+                  now: t0.addingTimeInterval(GeminiProvider.VerdictBox.signedOutTTL + 1),
+                  stateModifiedAt: mtime0))
+
+        // 6. Optional plan field and Antigravity conversation parsing / session mapping.
+        let withPlan = """
+        {"status":"SUCCESS","command":{"name":"usage","data":{"plan":"pro","groups":[
+          {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.9}]}
+        ]}}}
+        """
+        if case .reply(let reply) = AntigravityCLI.parse(stdout: Data(withPlan.utf8)) {
+            check("optional plan field maps via PlanName.display", reply.plan == "Pro")
+        } else {
+            check("optional plan fixture parses as reply", false)
+        }
+
+        let convTable = """
+        Saved conversations: 3 (total 8.1 MB)
+
+        ID                                    SIZE      MODIFIED          STATUS  TITLE
+        6aa2d0fd-7ee8-4525-aaf4-dceb4131c88d  928.0 KB  2026-12-07 14:35  idle    Old idle task
+        ad14c8c2-dad8-42f5-8acf-c16e1f5b2929  416.0 KB  2026-12-08 04:00  idle    (untitled)
+        a18deae4-a4ae-45e6-acbe-03cc6a1d3dc6  800.0 KB  2026-12-08 05:00  active  Idle open chat
+        edcccd1c-afcd-4d7a-9556-95cde108b89d  7.0 MB    2026-12-08 05:49  active  Live coding session
+        """
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let convs = AntigravityCLI.parseConversations(stdout: convTable, timeZone: utc)
+        check("conversation table parses all 4 rows", convs.count == 4)
+        check("(untitled) falls back to Antigravity session",
+              convs.first(where: { $0.id == "ad14c8c2-dad8-42f5-8acf-c16e1f5b2929" })?.title == "Antigravity session")
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = utc
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        let fakeNow = formatter.date(from: "2026-12-08 05:50")!
+        let sessions = SessionScanner.antigravitySessions(convs, now: fakeNow)
+        check("old idle (>12h) is dropped, leaving 3 sessions", sessions.count == 3)
+        check("recently active session (<90s) maps to .working",
+              sessions.first(where: { $0.id == "edcccd1c-afcd-4d7a-9556-95cde108b89d" })?.activity == .working)
+        check("older active session (>=90s) maps to .waiting",
+              sessions.first(where: { $0.id == "a18deae4-a4ae-45e6-acbe-03cc6a1d3dc6" })?.activity == .waiting)
+        check("recent idle session (<12h) maps to .ended",
+              sessions.first(where: { $0.id == "ad14c8c2-dad8-42f5-8acf-c16e1f5b2929" })?.activity == .ended)
+
         GeminiProvider.lastVerdict.clear()
         GeminiProvider.throttle.reset()
 

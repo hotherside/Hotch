@@ -405,7 +405,7 @@ struct CompactAITab: View {
         VStack(alignment: .leading, spacing: 8) {
             if groups.isEmpty {
                 Text("No AI accounts switched on").font(.system(size: CT.body, weight: .semibold))
-                Text("Claude Code and Codex sessions appear here as they run.")
+                Text("Claude Code, Codex and Antigravity sessions appear here as they run.")
                     .font(.system(size: CT.caption)).foregroundStyle(HP.text3)
                 Button("Connect an account", action: nav.openSettings).buttonStyle(PillButtonStyle())
             }

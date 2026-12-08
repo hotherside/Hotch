@@ -16,6 +16,10 @@ import Foundation
 struct GeminiProvider: UsageProvider {
     let id = "gemini"
     let displayName = "Gemini"
+    /// `agy usage --json` boots its local language server on demand (typically
+    /// 2-4s warm, up to ~8s cold), so give it extra room without slowing down
+    /// faster sibling providers in `UsageStore`.
+    var fetchTimeout: TimeInterval { 10 }
 
     /// When false the provider never starts `agy`. Used by `--diag` and the
     /// snapshot renderers so they stay offline and side-effect free.
@@ -35,6 +39,27 @@ struct GeminiProvider: UsageProvider {
         FS.home.appendingPathComponent(".gemini/antigravity-cli/installation_id")
     }
 
+    static var isInitialized: Bool {
+        let fm = FileManager.default
+        let base = FS.home.appendingPathComponent(".gemini/antigravity-cli")
+        return fm.fileExists(atPath: stateURL.path)
+            || fm.fileExists(atPath: base.appendingPathComponent("jetski_state.pbtxt").path)
+    }
+
+    static var stateModificationDate: Date {
+        let fm = FileManager.default
+        let base = FS.home.appendingPathComponent(".gemini/antigravity-cli")
+        let candidates = [
+            stateURL,
+            base.appendingPathComponent("jetski_state.pbtxt"),
+        ]
+        return candidates.compactMap { url -> Date? in
+            guard fm.fileExists(atPath: url.path) else { return nil }
+            let date = FS.modificationDate(url)
+            return date > .distantPast ? date : nil
+        }.max() ?? .distantPast
+    }
+
     // MARK: - Readiness
 
     enum Readiness: Equatable {
@@ -44,11 +69,13 @@ struct GeminiProvider: UsageProvider {
     }
 
     /// Cheap enough for Settings to call on every redraw: binary lookup (cached
-    /// for 30s) and one file existence check, no subprocess.
-    static func readiness() -> Readiness {
+    /// for 30s) and file existence checks, no subprocess.
+    static func readiness(now: Date = Date()) -> Readiness {
         guard AntigravityCLI.isAvailable else { return .cliMissing }
-        if lastVerdict.isNotSignedIn { return .notSignedIn }
-        guard FileManager.default.fileExists(atPath: stateURL.path) else { return .notSignedIn }
+        guard isInitialized else { return .notSignedIn }
+        if lastVerdict.isNotSignedIn(now: now, stateModifiedAt: stateModificationDate) {
+            return .notSignedIn
+        }
         return .ready
     }
 
@@ -65,7 +92,7 @@ struct GeminiProvider: UsageProvider {
         guard let install = AntigravityCLI.locate() else {
             return GeminiProvider.lastVerdict.set(notInstalled(), signedOut: false)
         }
-        guard FileManager.default.fileExists(atPath: GeminiProvider.stateURL.path) else {
+        guard GeminiProvider.isInitialized else {
             return GeminiProvider.lastVerdict.set(notSignedIn(), signedOut: true)
         }
 
@@ -94,12 +121,15 @@ struct GeminiProvider: UsageProvider {
         let provider = GeminiProvider()
         switch outcome {
         case .notInstalled:
-            return lastVerdict.set(provider.notInstalled(), signedOut: false)
+            return lastVerdict.set(provider.notInstalled(), signedOut: false, now: now)
 
         case .notSignedIn:
             throttle.noteSuccess()
             if recordResult { UsageSnapshotCache.shared.clear("gemini") }
-            return lastVerdict.set(provider.notSignedIn(), signedOut: true)
+            return lastVerdict.set(provider.notSignedIn(),
+                                   signedOut: true,
+                                   now: now,
+                                   stateModifiedAt: stateModificationDate)
 
         case .failed(let reason):
             hotchLog.log("gemini: \(reason)")
@@ -107,16 +137,29 @@ struct GeminiProvider: UsageProvider {
             return cached ?? lastVerdict.value ?? provider.unavailable()
 
         case .reply(let reply):
-            lastVerdict.clear()
             throttle.noteSuccess()
+            let detail: String?
+            if reply.windows.isEmpty {
+                detail = [reply.plan, "no plan limits reported"].compactMap { $0 }
+                    .joined(separator: " \u{00B7} ")
+            } else {
+                detail = reply.plan.map { "\($0) plan" }
+            }
             let usage = ProviderUsage(providerID: provider.id,
                                       displayName: provider.displayName,
                                       windows: WindowRank.sorted(reply.windows),
                                       asOf: now,
-                                      detail: reply.windows.isEmpty ? "no plan limits reported" : nil,
+                                      detail: detail,
+                                      plan: reply.plan,
                                       extras: reply.extras)
-            if recordResult && !usage.windows.isEmpty {
-                UsageSnapshotCache.shared.store(usage)
+            if usage.windows.isEmpty {
+                // Authoritative empty reply supersedes any cached windows so a
+                // throttled or failed refresh does not resurrect stale quota.
+                if recordResult { UsageSnapshotCache.shared.clear("gemini") }
+                lastVerdict.set(usage, signedOut: false, now: now)
+            } else {
+                lastVerdict.clear()
+                if recordResult { UsageSnapshotCache.shared.store(usage) }
             }
             return usage
         }
@@ -150,9 +193,15 @@ struct GeminiProvider: UsageProvider {
     static let lastVerdict = VerdictBox()
 
     final class VerdictBox: @unchecked Sendable {
+        /// Negative sign-in verdicts expire so a user who disables Gemini,
+        /// signs in externally, and clicks "Check Again" does not stay stuck.
+        static let signedOutTTL: TimeInterval = 60
+
         private let lock = NSLock()
         private var stored: ProviderUsage?
         private var signedOutFlag = false
+        private var signedOutAt: Date?
+        private var signedOutStateMtime: Date = .distantPast
 
         var value: ProviderUsage? {
             lock.lock()
@@ -160,17 +209,35 @@ struct GeminiProvider: UsageProvider {
             return stored
         }
 
-        var isNotSignedIn: Bool {
+        func isNotSignedIn(now: Date = Date(), stateModifiedAt: Date = .distantPast) -> Bool {
             lock.lock()
             defer { lock.unlock() }
-            return signedOutFlag
+            guard signedOutFlag else { return false }
+            if stateModifiedAt > signedOutStateMtime {
+                signedOutFlag = false
+                signedOutAt = nil
+                stored = nil
+                return false
+            }
+            if let signedOutAt, now.timeIntervalSince(signedOutAt) >= Self.signedOutTTL {
+                signedOutFlag = false
+                self.signedOutAt = nil
+                stored = nil
+                return false
+            }
+            return true
         }
 
         @discardableResult
-        func set(_ usage: ProviderUsage, signedOut: Bool) -> ProviderUsage {
+        func set(_ usage: ProviderUsage,
+                 signedOut: Bool,
+                 now: Date = Date(),
+                 stateModifiedAt: Date = .distantPast) -> ProviderUsage {
             lock.lock()
             stored = usage
             signedOutFlag = signedOut
+            signedOutAt = signedOut ? now : nil
+            signedOutStateMtime = signedOut ? stateModifiedAt : .distantPast
             lock.unlock()
             return usage
         }
@@ -179,6 +246,8 @@ struct GeminiProvider: UsageProvider {
             lock.lock()
             stored = nil
             signedOutFlag = false
+            signedOutAt = nil
+            signedOutStateMtime = .distantPast
             lock.unlock()
         }
     }
