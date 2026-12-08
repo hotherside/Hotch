@@ -304,6 +304,7 @@ test('four tabs reach every old section: home, AI with nested sessions, Computer
     indicator._show('settings');
     assert.equal(indicator._titleLabel.text, 'Settings');
     assert.ok(Object.values(indicator._tabButtons).every(button => !button.pseudo));
+    assert.ok(texts(indicator._page).includes('✓ Gemini'));
 
     // Nothing waiting: no needs-you line.
     indicator._show('home');

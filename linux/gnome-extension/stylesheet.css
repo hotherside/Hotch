@@ -179,6 +179,7 @@
 .hotch-pill-session { font-size: 13px; font-weight: 700; max-width: 190px; }
 .hotch-pill-working-claude { font-size: 13px; font-weight: 700; color: #f0865f; }
 .hotch-pill-working-codex { font-size: 13px; font-weight: 700; color: #969aff; }
+.hotch-pill-working-gemini { font-size: 13px; font-weight: 700; color: #ac92d8; }
 .hotch-home-label { color: rgba(255, 255, 255, 0.66); }
 
 /* Settings and local tools */

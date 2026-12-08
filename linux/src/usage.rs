@@ -1,9 +1,10 @@
 //! Provider usage, read through the vendor CLIs the same way the macOS app does
-//! (see Sources/Hotch/Providers/ClaudeCodeBridge.swift and CodexAppServer.swift).
+//! (see Sources/Hotch/Providers/ClaudeCodeBridge.swift, CodexAppServer.swift
+//! and AntigravityCLI.swift).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -60,11 +61,13 @@ impl Usage {
 pub fn fetch_all() -> Vec<Usage> {
     let providers = crate::settings::Settings::load().providers();
     let claude = providers.iter().any(|p| p == "claude").then(|| thread::spawn(claude));
+    let gemini = providers.iter().any(|p| p == "gemini").then(|| thread::spawn(gemini));
     let codex = providers.iter().any(|p| p == "codex").then(codex);
     let now = unix_now();
     vec![
         claude.map(|c| c.join().unwrap_or_else(|_| Usage::failed("claude", "crashed"))),
         codex,
+        gemini.map(|g| g.join().unwrap_or_else(|_| Usage::failed("gemini", "crashed"))),
     ]
     .into_iter()
     .flatten()
@@ -121,6 +124,67 @@ fn locate(name: &str, extra: &[&str]) -> Option<PathBuf> {
                 .map(|d| PathBuf::from(d).join(name)),
         )
         .find(|p| p.is_file())
+}
+
+pub fn locate_agy() -> Option<PathBuf> {
+    locate(
+        "agy",
+        &[
+            ".local/bin/agy",
+            ".gemini/antigravity-cli/bin/agy",
+            ".antigravity/antigravity/bin/agy",
+        ],
+    )
+}
+
+/// Prepares an `agy` command outside any user project and stripped of inherited
+/// `ANTIGRAVITY_*` session environment variables.
+pub fn agy_command(bin: &Path) -> Command {
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(std::env::temp_dir());
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("ANTIGRAVITY_") {
+            cmd.env_remove(&key);
+        }
+    }
+    cmd
+}
+
+/// Runs a one-shot CLI command with a hard timeout, draining stdout and stderr
+/// concurrently so neither pipe can block.
+pub fn run_command_timeout(cmd: &mut Command, timeout: Duration) -> Result<(i32, String, String), String> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not start command: {e}"))?;
+    let mut stdout_pipe = child.stdout.take().unwrap();
+    let mut stderr_pipe = child.stderr.take().unwrap();
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stdout_pipe.read_to_string(&mut s);
+        let _ = out_tx.send(s);
+    });
+    thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr_pipe.read_to_string(&mut s);
+        let _ = err_tx.send(s);
+    });
+    match out_rx.recv_timeout(timeout) {
+        Ok(stdout) => {
+            let status = child.wait().map_err(|e| e.to_string())?;
+            let stderr = err_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+            Ok((status.code().unwrap_or(-1), stdout, stderr))
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(format!("timed out after {}s", timeout.as_secs()))
+        }
+    }
 }
 
 // MARK: - Child process plumbing
@@ -454,6 +518,255 @@ pub fn parse_codex(result: &Value) -> Usage {
     }
 }
 
+// MARK: - Gemini (Antigravity CLI)
+
+pub fn gemini() -> Usage {
+    let Some(bin) = locate_agy() else {
+        return Usage::failed("gemini", "Antigravity CLI not installed");
+    };
+    let mut cmd = agy_command(&bin);
+    cmd.args(["usage", "--json"]);
+    match run_command_timeout(&mut cmd, TIMEOUT) {
+        Ok((code, stdout, stderr)) => parse_gemini_output(&stdout, &stderr, code),
+        Err(e) => Usage::failed("gemini", format!("agy usage {e}")),
+    }
+}
+
+/// Port of `AntigravityCLI.parse(stdout:stderr:exitStatus:)`.
+pub fn parse_gemini_output(stdout: &str, stderr: &str, exit_code: i32) -> Usage {
+    let Some(root) = extract_json_object(stdout) else {
+        let combined = format!("{stderr}\n{stdout}");
+        if looks_signed_out(&combined) {
+            return Usage::failed("gemini", "Sign in with agy in a terminal");
+        }
+        let detail: String = combined
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .chars()
+            .take(160)
+            .collect();
+        if exit_code != 0 {
+            let suffix = if detail.is_empty() {
+                String::new()
+            } else {
+                format!(" ({detail})")
+            };
+            return Usage::failed("gemini", format!("agy usage exited {exit_code}{suffix}"));
+        }
+        return Usage::failed("gemini", "agy usage returned non-JSON output");
+    };
+
+    if let Some(status) = root["status"].as_str()
+        && !status.eq_ignore_ascii_case("SUCCESS")
+    {
+        let msg = root["error"]
+            .as_str()
+            .or(root["error"]["message"].as_str())
+            .or(root["response"].as_str())
+            .unwrap_or(stderr);
+        if looks_signed_out(msg) {
+            return Usage::failed("gemini", "Sign in with agy in a terminal");
+        }
+        let snippet: String = msg.trim().chars().take(160).collect();
+        let suffix = if snippet.is_empty() {
+            String::new()
+        } else {
+            format!(" ({snippet})")
+        };
+        return Usage::failed("gemini", format!("agy usage status {status}{suffix}"));
+    }
+
+    let data = root
+        .get("command")
+        .and_then(|c| c.get("data"))
+        .filter(|d| d.is_object())
+        .or_else(|| root.get("data").filter(|d| d.is_object()))
+        .unwrap_or(&root);
+    let Some(groups) = data["groups"].as_array() else {
+        let combined = format!("{stderr}\n{}", root["response"].as_str().unwrap_or(""));
+        if looks_signed_out(&combined) {
+            return Usage::failed("gemini", "Sign in with agy in a terminal");
+        }
+        return Usage::failed("gemini", "agy usage reply had no quota groups");
+    };
+
+    let mut ranked: Vec<(u8, Window)> = Vec::new();
+    for (index, group) in groups.iter().enumerate() {
+        let group_name = group["name"].as_str().unwrap_or("");
+        let buckets = group["buckets"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let primary = is_primary_gemini_group(group_name, buckets, index, groups.len());
+        let scope = if primary {
+            None
+        } else {
+            Some(short_scope_name(group_name))
+        };
+
+        for bucket in buckets {
+            let Some(used_percent) = gemini_used_percent(bucket) else {
+                continue;
+            };
+            let resets_at = date(&bucket["reset_time"])
+                .or_else(|| date(&bucket["resets_at"]))
+                .filter(|t| *t > 1);
+            if !primary && used_percent < 0.05 && resets_at.is_none() {
+                continue;
+            }
+            let id = bucket["id"].as_str().unwrap_or("").to_lowercase();
+            let window_tag = bucket["window"].as_str().unwrap_or("").to_lowercase();
+            let name = bucket["name"].as_str().unwrap_or("");
+            let is_5h = window_tag == "5h" || id.ends_with("-5h") || name.to_lowercase().contains("five hour");
+            let is_week = window_tag == "weekly"
+                || window_tag == "week"
+                || window_tag == "7d"
+                || id.contains("week")
+                || name.to_lowercase().contains("weekly");
+            let is_day = window_tag == "daily" || window_tag == "day" || window_tag == "1d" || id.contains("day");
+
+            let (rank, label) = if primary {
+                if is_5h {
+                    (0, "Session".to_string())
+                } else if is_day {
+                    (1, "Day".to_string())
+                } else if is_week {
+                    (2, "Week".to_string())
+                } else {
+                    (4, if name.is_empty() { "Limit".into() } else { name.into() })
+                }
+            } else {
+                let q = scope.as_deref().unwrap_or("Other");
+                if is_week {
+                    (3, format!("{q} week"))
+                } else if is_5h {
+                    (4, format!("{q} 5h"))
+                } else {
+                    let suffix = if window_tag.is_empty() { "limit" } else { &window_tag };
+                    (4, format!("{q} {suffix}"))
+                }
+            };
+
+            if !ranked.iter().any(|(_, w)| w.label == label) {
+                ranked.push((
+                    rank,
+                    Window {
+                        label,
+                        percent: used_percent,
+                        resets_at,
+                    },
+                ));
+            }
+        }
+    }
+
+    ranked.sort_by_key(|(rank, _)| *rank);
+    let windows: Vec<Window> = ranked.into_iter().map(|(_, w)| w).collect();
+    let plan = plan_name(
+        data["plan"]
+            .as_str()
+            .or(data["tier"].as_str())
+            .or(root["plan"].as_str()),
+    );
+    let extras = if windows.is_empty() {
+        vec!["No Gemini limits on this plan".into()]
+    } else {
+        vec![]
+    };
+    Usage {
+        provider: "gemini",
+        windows,
+        extras,
+        plan,
+        error: None,
+        ..Default::default()
+    }
+}
+
+fn extract_json_object(text: &str) -> Option<Value> {
+    let trimmed = text.trim();
+    if let Ok(v) = serde_json::from_str::<Value>(trimmed)
+        && v.is_object()
+    {
+        return Some(v);
+    }
+    if let (Some(start), Some(end)) = (trimmed.find('{'), trimmed.rfind('}'))
+        && start < end
+        && let Ok(v) = serde_json::from_str::<Value>(&trimmed[start..=end])
+        && v.is_object()
+    {
+        return Some(v);
+    }
+    for line in trimmed.lines().rev() {
+        let candidate = line.trim();
+        if candidate.starts_with('{')
+            && candidate.ends_with('}')
+            && let Ok(v) = serde_json::from_str::<Value>(candidate)
+            && v.is_object()
+            && (v.get("command").is_some() || v.get("status").is_some() || v.get("groups").is_some())
+        {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn is_primary_gemini_group(name: &str, buckets: &[Value], index: usize, total: usize) -> bool {
+    if total == 1 {
+        return true;
+    }
+    let lower = name.to_lowercase();
+    if lower.contains("gemini") {
+        return true;
+    }
+    if buckets
+        .iter()
+        .any(|b| b["id"].as_str().unwrap_or("").to_lowercase().starts_with("gemini"))
+    {
+        return true;
+    }
+    index == 0 && !lower.contains("claude") && !lower.contains("gpt")
+}
+
+fn short_scope_name(group_name: &str) -> String {
+    let mut name = group_name.trim().to_string();
+    if name.to_lowercase().ends_with(" models") {
+        let keep = name.len() - " models".len();
+        name.truncate(keep);
+    }
+    let replaced = name
+        .split(' ')
+        .map(|w| if w.eq_ignore_ascii_case("and") { "&" } else { w })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if replaced.is_empty() { "Other".into() } else { replaced }
+}
+
+fn gemini_used_percent(bucket: &Value) -> Option<f64> {
+    if let Some(remaining) = num(&bucket["remaining_fraction"]) {
+        return Some(((1.0 - remaining.clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0));
+    }
+    if let Some(used_frac) = num(&bucket["used_fraction"]) {
+        return Some((used_frac * 100.0).clamp(0.0, 100.0));
+    }
+    num(&bucket["used_percent"]).map(|p| p.clamp(0.0, 100.0))
+}
+
+fn looks_signed_out(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    [
+        "not signed in",
+        "not logged in",
+        "sign in",
+        "log in",
+        "unauthenticated",
+        "authentication required",
+        "credentials not found",
+        "no credentials",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
 // MARK: - JSON helpers
 
 /// Port of `PlanName.display`.
@@ -531,7 +844,7 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
 }
 
 /// Howard Hinnant's days-from-civil.
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -623,5 +936,71 @@ mod tests {
         assert_eq!(parse_rfc3339("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_rfc3339("2026-10-26T16:00:00.123+02:00"), Some(1793023200));
         assert_eq!(date(&json!(1793023200123u64)), Some(1793023200));
+    }
+
+    #[test]
+    fn gemini_usage_parses_and_filters_untouched_3p() {
+        let payload = json!({
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "plan": "pro",
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.95, "reset_time": "2026-10-26T14:00:00Z"},
+                                {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.80, "reset_time": "1970-01-01T00:00:00Z"}
+                            ]
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"},
+                                {"id": "3p-5h", "window": "5h", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"}
+                            ]
+                        }
+                    ]
+                }
+            }
+        });
+        let noisy = format!("starting local server...\n{payload}\ndone\n");
+        let u = parse_gemini_output(&noisy, "", 0);
+        assert_eq!(u.error, None);
+        assert_eq!(u.plan.as_deref(), Some("Pro"));
+        assert_eq!(u.windows.len(), 2);
+        assert_eq!(u.windows[0].label, "Session");
+        assert!((u.windows[0].percent - 20.0).abs() < 1e-6);
+        assert_eq!(u.windows[0].resets_at, None);
+        assert_eq!(u.windows[1].label, "Week");
+        assert!((u.windows[1].percent - 5.0).abs() < 1e-6);
+        assert_eq!(u.windows[1].resets_at, Some(1793023200));
+    }
+
+    #[test]
+    fn gemini_usage_includes_active_3p_and_detects_signed_out() {
+        let payload = json!({
+            "status": "SUCCESS",
+            "command": {
+                "data": {
+                    "groups": [
+                        {"name": "Gemini Models", "buckets": [
+                            {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.9, "reset_time": "2026-10-26T14:00:00Z"}
+                        ]},
+                        {"name": "Claude and GPT models", "buckets": [
+                            {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.75, "reset_time": "2026-10-26T14:00:00Z"}
+                        ]}
+                    ]
+                }
+            }
+        });
+        let u = parse_gemini_output(&payload.to_string(), "", 0);
+        assert_eq!(
+            u.windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["Session", "Claude & GPT week"]
+        );
+        let signed_out = parse_gemini_output("", "Error: user is not signed in", 1);
+        assert_eq!(signed_out.error.as_deref(), Some("Sign in with agy in a terminal"));
     }
 }

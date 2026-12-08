@@ -37,3 +37,57 @@ done
         rmSync(home, {recursive: true, force: true});
     }
 });
+
+test('CLI reads Gemini usage and Antigravity sessions from agy', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hotch-agy-cli-test-'));
+    try {
+        const bin = join(home, '.local/bin');
+        mkdirSync(bin, {recursive: true});
+        const usageJson = JSON.stringify({
+            status: 'SUCCESS',
+            command: {
+                name: 'usage',
+                data: {
+                    groups: [
+                        {
+                            name: 'Gemini Models',
+                            buckets: [
+                                {id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.92, reset_time: '2026-12-15T00:00:00Z'},
+                                {id: 'gemini-5h', window: '5h', remaining_fraction: 0.85, reset_time: '2026-12-08T10:00:00Z'},
+                            ],
+                        },
+                    ],
+                },
+            },
+        });
+        const activeId = '11111111-2222-3333-4444-555555555555';
+        const convDir = join(home, '.gemini/antigravity-cli/conversations');
+        mkdirSync(convDir, {recursive: true});
+        writeFileSync(join(convDir, `${activeId}.db-wal`), '');
+        writeFileSync(join(bin, 'agy'), `#!/bin/sh
+if [ "$1" = "usage" ]; then
+  printf '%s\\n' '${usageJson}'
+elif [ "$1" = "conversations" ]; then
+  printf 'ID                                    SIZE   MODIFIED          STATUS  TITLE\\n'
+  printf '%s  12KB   2026-01-01 00:00  active  Gemini fixture\\n' '${activeId}'
+fi
+`, {mode: 0o755});
+        const binary = fileURLToPath(new URL('../target/release/hotch', import.meta.url));
+        const env = {...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PATH: bin};
+        execFileSync(binary, ['settings', 'set', 'providers', '["gemini"]'], {env, timeout: 10000});
+        const usage = JSON.parse(execFileSync(binary, ['usage', '--json'], {env, timeout: 10000, encoding: 'utf8'}));
+        assert.equal(usage.usage.length, 1);
+        assert.equal(usage.usage[0].provider, 'gemini');
+        assert.deepEqual(usage.usage[0].windows.map(w => w.label), ['Session', 'Week']);
+        assert.equal(Math.round(usage.usage[0].windows[0].percent), 15);
+        assert.equal(Math.round(usage.usage[0].windows[1].percent), 8);
+
+        const sessions = JSON.parse(execFileSync(binary, ['sessions', '--json'], {env, timeout: 10000, encoding: 'utf8'}));
+        assert.equal(sessions.sessions.length, 1);
+        assert.equal(sessions.sessions[0].provider, 'gemini');
+        assert.equal(sessions.sessions[0].name, 'Gemini fixture');
+        assert.equal(sessions.sessions[0].activity, 'working');
+    } finally {
+        rmSync(home, {recursive: true, force: true});
+    }
+});

@@ -22,7 +22,7 @@ pub struct Settings(pub Value);
 impl Default for Settings {
     fn default() -> Self {
         Self(json!({"home":"panel", "theme":"system", "displayMode":"used",
-            "refreshSeconds":60, "providers":["claude","codex"], "clipboardEnabled":false,
+            "refreshSeconds":60, "providers":["claude","codex","gemini"], "clipboardEnabled":false,
             "updateChecks":true, "updateSkipped":""}))
     }
 }
@@ -105,9 +105,10 @@ fn valid(key: &str, value: &Value) -> bool {
         "theme" => value.as_str().is_some_and(|v| ["system", "dark", "light"].contains(&v)),
         "displayMode" => value.as_str().is_some_and(|v| ["used", "remaining"].contains(&v)),
         "refreshSeconds" => value.as_u64().is_some_and(|v| [30, 60, 120, 300].contains(&v)),
-        "providers" => value
-            .as_array()
-            .is_some_and(|a| a.iter().all(|v| matches!(v.as_str(), Some("claude" | "codex")))),
+        "providers" => value.as_array().is_some_and(|a| {
+            a.iter()
+                .all(|v| matches!(v.as_str(), Some("claude" | "codex" | "gemini")))
+        }),
         "clipboardEnabled" | "updateChecks" => value.is_boolean(),
         "updateSkipped" => value
             .as_str()
@@ -146,6 +147,7 @@ mod tests {
         assert!(!valid("providers", &json!(["unknown"])));
         assert!(!valid("clipboardEnabled", &json!("true")));
         assert!(valid("providers", &json!([])));
+        assert!(valid("providers", &json!(["claude", "codex", "gemini"])));
         assert!(valid("home", &json!("edge-left")));
         assert!(valid("updateChecks", &json!(false)));
         assert!(!valid("updateChecks", &json!("off")));
