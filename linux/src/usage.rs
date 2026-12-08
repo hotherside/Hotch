@@ -150,9 +150,11 @@ pub fn agy_command(bin: &Path) -> Command {
     cmd
 }
 
-/// Runs a one-shot CLI command with a hard timeout, draining stdout and stderr
-/// concurrently so neither pipe can block.
+/// Runs a one-shot CLI command with a hard timeout across both pipe reads and
+/// process termination, draining stdout and stderr concurrently so neither pipe
+/// can block.
 pub fn run_command_timeout(cmd: &mut Command, timeout: Duration) -> Result<(i32, String, String), String> {
+    let deadline = std::time::Instant::now() + timeout;
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -173,18 +175,35 @@ pub fn run_command_timeout(cmd: &mut Command, timeout: Duration) -> Result<(i32,
         let _ = stderr_pipe.read_to_string(&mut s);
         let _ = err_tx.send(s);
     });
-    match out_rx.recv_timeout(timeout) {
-        Ok(stdout) => {
-            let status = child.wait().map_err(|e| e.to_string())?;
-            let stderr = err_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
-            Ok((status.code().unwrap_or(-1), stdout, stderr))
+    let kill_and_timeout = |child: &mut Child| -> Result<(i32, String, String), String> {
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(format!("timed out after {}s", timeout.as_secs()))
+    };
+    let Ok(stdout) = out_rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) else {
+        return kill_and_timeout(&mut child);
+    };
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    return kill_and_timeout(&mut child);
+                }
+                thread::sleep(remaining.min(Duration::from_millis(10)));
+            }
+            Err(e) => return Err(e.to_string()),
         }
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Err(format!("timed out after {}s", timeout.as_secs()))
-        }
-    }
+    };
+    let stderr = err_rx
+        .recv_timeout(
+            deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .min(Duration::from_millis(200)),
+        )
+        .unwrap_or_default();
+    Ok((status.code().unwrap_or(-1), stdout, stderr))
 }
 
 // MARK: - Child process plumbing
@@ -1002,5 +1021,15 @@ mod tests {
         );
         let signed_out = parse_gemini_output("", "Error: user is not signed in", 1);
         assert_eq!(signed_out.error.as_deref(), Some("Sign in with agy in a terminal"));
+    }
+
+    #[test]
+    fn run_command_timeout_kills_child_that_closes_stdout_and_hangs() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "exec >/dev/null 2>/dev/null; sleep 5"]);
+        let start = std::time::Instant::now();
+        let result = run_command_timeout(&mut cmd, Duration::from_millis(80));
+        assert!(result.is_err());
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 }

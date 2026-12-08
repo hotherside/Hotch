@@ -563,19 +563,29 @@ struct CardSessionRow: View {
     private var identity: ProviderIdentity { ProviderIdentity.identity(for: session.providerID) }
     private var live: Bool { session.activity <= .shell }
     private var needsYou: Bool { session.activity == .needsInput }
+    private var canJump: Bool {
+        SessionHandoffPolicy.canAttemptHandoff(pid: session.pid, surface: session.surface)
+    }
 
     var body: some View {
-        Button(action: action) {
-            Group {
-                if live { liveRow } else { quietRow }
-            }
-            .padding(.horizontal, 8)
-            .contentShape(Rectangle())
+        let content = Group {
+            if live { liveRow } else { quietRow }
         }
-        .buttonStyle(RowButtonStyle())
-        .help(needsYou ? (session.waitingFor ?? "Go to the session") : "Open in \(session.surface ?? "its app")")
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens \(session.surface ?? "the session’s app")")
+        .padding(.horizontal, 8)
+        .contentShape(Rectangle())
+
+        if canJump {
+            Button(action: action) {
+                content
+            }
+            .buttonStyle(RowButtonStyle())
+            .help(needsYou ? (session.waitingFor ?? "Go to the session") : "Open in \(session.surface ?? "its app")")
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens \(session.surface ?? "the session’s app")")
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+        }
     }
 
     private var liveRow: some View {
