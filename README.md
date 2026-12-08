@@ -8,7 +8,7 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 **Try it:** [Download for macOS](https://github.com/hotherside/Hotch/releases/latest) · [Build from source](#build-from-source) · [Report a bug](https://github.com/hotherside/Hotch/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
-> **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
+> **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, Google, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
 
 ## New in 2.5
 
@@ -25,13 +25,13 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 ## Features
 
-- Usage windows for Claude and Codex, plus optional balance or usage sources for Grok, Kimi, and DeepSeek.
+- Usage windows for Claude, Codex, and Gemini, plus optional balance or usage sources for Grok, Kimi, and DeepSeek.
 - Live Claude Code and Codex session summaries, nested under each provider's usage, with a shortcut to bring the related app to the front. Claude Code sessions also show the step they are on, or the command waiting for your approval. This brings forward the app surface; it does not guarantee opening a particular thread.
 - CPU, memory, network, disk, battery, process, and optional hardware sensor readings.
 - A Focus timer or stopwatch with explicit controls and a persistent clock on your selected companion.
 - Discoverable Backpack mode for keeping agents awake with the lid closed, with one-time helper approval and automatic limits.
 - Optional in-memory clipboard history and brief alerts.
-- Six homes: a tab on the left, right or bottom edge with the readouts you choose (Claude, Codex, Sessions, Memory and CPU, and a running Focus clock); the original Notch view; a floating pill or orb; or the menu bar only.
+- Six homes: a tab on the left, right or bottom edge with the readouts you choose (Claude, Codex, Gemini, Sessions, Memory and CPU, and a running Focus clock); the original Notch view; a floating pill or orb; or the menu bar only.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/screenshots/homes-dark.jpg">
@@ -92,7 +92,7 @@ The app bundle is created at `build/Hotch.app`. `make run` builds it and launche
 
 ## Connect providers
 
-On first launch, a short welcome letter introduces Hotch. One setup screen then helps you choose placement, detects configured providers, and offers optional clipboard history, and Hotch points to where it now lives when you finish. You can replay the welcome from Settings. Open Settings from the Hotch menu bar item or card to configure providers. Claude reads plan usage through Claude Code, which must be installed and signed in. Codex reads usage and thread metadata through the Codex app-server; the Codex app/CLI and a signed-in account are needed. Grok, Kimi, and DeepSeek are optional and require the corresponding vendor API key; Grok also needs a team ID. Provider credentials are sent to their respective vendor to request usage or balance data. These requests do not run model inference.
+On first launch, a short welcome letter introduces Hotch. One setup screen then helps you choose placement, detects configured providers, and offers optional clipboard history, and Hotch points to where it now lives when you finish. You can replay the welcome from Settings. Open Settings from the Hotch menu bar item or card to configure providers. Claude reads plan usage through Claude Code, which must be installed and signed in. Codex reads usage and thread metadata through the Codex app-server; the Codex app/CLI and a signed-in account are needed. Gemini reads plan usage through the Antigravity CLI (`agy`), which must be installed and signed in. Grok, Kimi, and DeepSeek are optional and require the corresponding vendor API key; Grok also needs a team ID. Provider credentials are sent to their respective vendor to request usage or balance data. These requests do not run model inference.
 
 Data sources and setup details can change with vendor software and account plans. Check the provider's status in Settings if a row cannot connect.
 

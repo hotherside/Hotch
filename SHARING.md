@@ -6,6 +6,7 @@ Hotch runs on your Mac. Settings and usage history are stored locally. A live us
 
 - Claude Code exposes plan usage through its local client interface. Hotch starts the installed client in a no-prompt, no-session mode and does not read, copy, or store its sign-in credential.
 - Codex usage and thread metadata come from the local Codex app-server, with local session files used for context details and fallback readings. Hotch does not upload transcripts.
+- Gemini usage comes from the local Antigravity CLI (`agy usage --json`), which performs account metering without submitting prompts or spending tokens. Hotch does not read, copy, or store its sign-in credential.
 - System readings use macOS APIs and, when enabled, undocumented hardware sensor interfaces. Process summaries cover processes readable to the current user.
 - Kimi can read the access token maintained by the locally installed Kimi CLI, read-only, to request coding-plan usage from Kimi. Hotch does not copy or rotate that token.
 - Settings and usage history are kept in Hotch's application support data. Optional API keys entered for Grok, Kimi, and DeepSeek are stored as plaintext files with mode `0600` inside a directory restricted to the current user (`0700`), and sent to the matching vendor when requesting account data. These permissions protect against other local users; software running as your user can still read the files. Hotch does not manage the vendor's account or rotate credentials owned by another app.

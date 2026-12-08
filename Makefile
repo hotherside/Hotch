@@ -749,4 +749,5 @@ check: check-version build
 	"$(BIN)" --check-notch
 	"$(BIN)" --check-credentials
 	"$(BIN)" --check-updates
+	"$(BIN)" --check-gemini
 	"$(HELPER_BIN)" --self-test

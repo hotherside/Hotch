@@ -47,12 +47,14 @@ enum Snapshot {
         let store = UsageStore(providers: demo ? [
             ClaudeProvider(allowRemote: false),
             CodexProvider(allowRemote: false),
+            GeminiProvider(allowRemote: false),
             GrokProvider(),
             KimiProvider(),
             DeepSeekProvider(),
         ] : [
             ClaudeProvider(allowRemote: false),
             CodexProvider(allowRemote: false),
+            GeminiProvider(allowRemote: false),
         ])
 
         let sessionStore = SessionStore()
@@ -309,6 +311,7 @@ enum Snapshot {
         let store = UsageStore(providers: [
             ClaudeProvider(allowRemote: false),
             CodexProvider(allowRemote: false),
+            GeminiProvider(allowRemote: false),
             GrokProvider(),
             KimiProvider(),
             DeepSeekProvider(),

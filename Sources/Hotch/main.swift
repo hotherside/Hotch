@@ -87,6 +87,9 @@ if npArguments.contains("--check-credentials") {
 if npArguments.contains("--check-updates") {
     MainActor.assumeIsolated { UpdateCheck.runBlockingAndExit() }
 }
+if npArguments.contains("--check-gemini") {
+    GeminiProviderCheck.runBlockingAndExit()
+}
 if npArguments.contains("--render-icon") {
     IconCLI.runBlockingAndExit(
         directory: npValue(after: "--render-icon", default: "build/AppIcon.iconset")

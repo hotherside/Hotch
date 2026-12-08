@@ -34,7 +34,7 @@ struct HotchMoreSettings: View {
                 Text("Show on the tab")
                     .font(.system(size: 12))
                     .padding(.top, 10)
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     ForEach(HotchPrefs.RailReadout.allCases) { readout in
                         Toggle(readout.label, isOn: railBinding(readout))
                             .disabled(!canToggle(readout))
@@ -120,7 +120,7 @@ struct HotchMoreSettings: View {
             return "Switch \(readout.label) on under AI providers to show its usage here"
         }
         switch readout {
-        case .claude, .codex: return "\(readout.label)'s tightest plan window"
+        case .claude, .codex, .gemini: return "\(readout.label)'s tightest plan window"
         case .sessions: return "Live agent sessions; amber while one needs you"
         case .memory: return "Memory used, coloured by pressure"
         case .cpu: return "CPU use"
