@@ -228,7 +228,7 @@ struct CompactCard: View {
             if store.isRefreshing { return "Checking usage…" }
             return Fmt.ago(store.lastRefresh, now: now).map { "Checked \($0)" } ?? "No usage check yet"
         case .mac: return "Click a tile for detail"
-        case .desk: return clipboard.enabled ? "Click an item to copy it again" : "Clipboard history is off"
+        case .desk: return clipboard.enabled ? "Clipboard history stays in memory" : "Clipboard history is off"
         }
     }
 

@@ -2,7 +2,7 @@
 
 Hotch is a native macOS companion for a glance at AI plan usage, active Claude Code and Codex work, and Mac activity. Keep it on a screen edge, by the Dock, around the notch, floating on your desktop, or in the menu bar. It is built with Swift and SwiftUI, targets macOS 14 or later, and its one third-party package is [Sparkle](https://sparkle-project.org), which keeps the Mac app up to date.
 
-[![Hotch on the screen edge: the tab tints under the pointer and opens the card, which steps through its four tabs, Hotch, AI, Mac and Desk, then closes as an alert appears beside the tab](docs/marketing/video/hotch-tour.gif)](docs/marketing/video/hotch-tour.mp4)
+[![Hotch on the screen edge: hover reveals the readings and a click opens the card, which steps through its four tabs, Hotch, AI, Mac and Desk, then closes as an alert appears beside the tab](docs/marketing/video/hotch-tour.gif)](docs/marketing/video/hotch-tour.mp4)
 
 The real app on demo data, filmed from its own windows. [Watch the full tour](docs/marketing/video/hotch-tour.mp4), in dark and then light.
 
@@ -10,13 +10,19 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 > **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
 
-## New in 2.5
+## New in 2.6
 
-- **Four tabs.** The card is **Hotch** (usage, CPU, memory and thermals, a one-click Focus start and your last two clipboard items), **AI** (each provider's plan windows with the sessions running on it), **Mac** (every reading, a click from its detail) and **Desk** (Focus, the clipboard and Backpack mode).
-- **Sessions show their step.** A Claude Code session shows what it is doing and for how long, and one waiting on you shows the command it wants approved.
-- **One tab, one control.** Hovering tints the whole edge tab and opens the card, a click keeps it open, and a second click closes it. The tab shows a usage ring for each provider, and Settings chooses its readouts.
-- **Smooth switching.** Pages swap in one frame while the card's height eases to fit, with nothing blanking, fading across or jumping.
-- **Updates you can see.** A waiting update is a button in the card's footer, on every tab.
+The Mac side tab starts in **Compact**. Hover briefly to reveal all your readings, then click to open the card. Click again, click away or press Escape to close. An amber mark means a session needs your input.
+
+Choose **Settings → Where Hotch lives → Appearance** on the left or right edge.
+
+- **Compact** keeps the first two selected readings in monochrome. A running Focus clock can replace the last visible reading.
+- **Detailed** keeps every ring visible and opens the card on hover.
+- **Minimal** leaves a narrow handle at the edge until you hover.
+
+The tab and floating card use Liquid Glass on macOS 26 and later. Older Macs use a frosted surface. Reduce Transparency gives you an opaque background. The images below use a flat rendering of the material and demo readings.
+
+**Hotch** groups the Mac's three readings in a single row. **AI** shows your usage and sessions. **Mac** holds the detailed charts. **Desk** brings together Focus, clipboard history and Backpack mode. Choose **Show clipboard** on Home or Desk to reveal stored text.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/screenshots/four-tabs-dark.jpg">
@@ -60,13 +66,13 @@ Native view snapshots with demo data, one per tab, then the Update button and an
 
 ## Install
 
-Download `Hotch-2.5.0.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
+Download `Hotch-2.6.0.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
 
 Hotch is signed with a Developer ID and notarised by Apple, so it opens like any other app. A short welcome helps you choose where it lives, then points to it.
 
 From 2.4.0, Hotch updates itself. Once a day it checks for a new version and shows what changed, with Install, Remind Me Later and Skip This Version. While an update is waiting, the card's footer carries an Update button. To have updates download and install on their own instead, or to stop checking, use **Settings → App updates**; automatic installs wait until the card is closed and no Focus timer or Backpack session is running. Hotch 2.3.0 and earlier cannot update themselves: download the latest version once more and later ones arrive in the app.
 
-To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.5.0.dmg` with the SHA-256 shown next to the file on the release page.
+To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.6.0.dmg` with the SHA-256 shown next to the file on the release page.
 
 Prefer to build it yourself? See [Build from source](#build-from-source).
 

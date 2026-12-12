@@ -25,7 +25,7 @@ enum AnchorFocusClock {
 /// The shared FocusStore tick is the only clock for anchor readouts. A paused
 /// run publishes its state once and then remains still.
 struct AnchorFocusReadout: View {
-    enum Style { case rail, inline }
+    enum Style { case rail, compact, inline }
     @ObservedObject var focus: FocusStore
     var style: Style
     private var symbol: String { focus.isPaused ? "pause.fill" : (focus.isOpenEnded ? "stopwatch" : "timer") }
@@ -33,13 +33,15 @@ struct AnchorFocusReadout: View {
     var body: some View {
         Group {
             if let time = AnchorFocusClock.readout(focus) {
-                if style == .rail {
+                if style != .inline {
                     VStack(spacing: 1) {
                         Image(systemName: symbol)
                             .font(.system(size: 12, weight: .semibold))
                         Text(time.value).font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     }
-                    .frame(width: RailGeometry.slot, height: RailGeometry.slot)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(width: style == .compact ? RailGeometry.compactWidth - 2 : RailGeometry.slot, height: RailGeometry.slot)
                 } else {
                     HStack(spacing: 4) {
                         Image(systemName: symbol)
@@ -48,7 +50,7 @@ struct AnchorFocusReadout: View {
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 4)
                 }
-            } else if style == .rail {
+            } else if style != .inline {
                 Image(systemName: "timer")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(HP.text3)
             }
