@@ -613,6 +613,8 @@ update-zip:
 # archive it finds: an older zip left lying around would get this release's
 # download address. --maximum-deltas 0 for the same reason — a delta would be
 # one more asset to upload, for an app this size not worth it.
+# Keep only the latest compatible release per OS branch so archiving an
+# older GitHub release cannot leave a broken download in the active feed.
 #
 # The notes are this version's section of CHANGELOG.md, shown as Markdown in
 # Sparkle's window. A release with no macOS changes skips this target
@@ -636,6 +638,7 @@ appcast:
 	  --download-url-prefix "$(RELEASE_URL)" \
 	  --link "https://github.com/hotherside/Hotch/releases/latest" \
 	  --embed-release-notes \
+	  --maximum-versions 1 \
 	  --maximum-deltas 0 \
 	  "$(APPCAST_STAGE)"
 	mkdir -p "$(dir $(APPCAST_FILE))"

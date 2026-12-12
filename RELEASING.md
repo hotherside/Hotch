@@ -60,6 +60,7 @@ Store the file's contents in your password manager, then delete the folder with 
 3. Create the GitHub release with the tag `vX.Y.Z` (the appcast URL depends on it) and attach both `build/dist/Hotch-X.Y.Z.dmg` and `build/updates/Hotch-X.Y.Z-update.zip`. Never attach a zip from `build/dist/` in its place. Publish the release and check that the zip URL downloads.
 4. Only then publish the appcast: merge the commit that updates `docs/appcast.xml` into `main`. The `Appcast` workflow checks that every download the feed names exists with exactly the length `generate_appcast` signed, then deploys the file to GitHub Pages. It refuses an appcast whose zip is missing or is a different file, because either would make every user's update fail.
 5. Check `curl -sL <FEED_URL> | grep sparkle:version`, then use **Check for Updates…** on a Mac running the previous version.
+6. Keep the latest verified release public. Sparkle retains the latest compatible update for each minimum OS version. After the live feed and all replacement downloads are verified, archive superseded downloads and release notes under the ignored `Archive/releases/vX.Y.Z/` directory. Compare every file with its GitHub SHA-256 digest before moving the old release to draft. Keep Git tags. Leave any release still referenced by the live feed or providing the latest Linux packages public until its replacement is ready.
 
 ### Releases with no macOS changes
 
