@@ -2,7 +2,7 @@
 
 Hotch is a native macOS companion for a glance at AI plan usage, active Claude Code and Codex work, and Mac activity. Keep it on a screen edge, by the Dock, around the notch, floating on your desktop, or in the menu bar. It is built with Swift and SwiftUI, targets macOS 14 or later, and its one third-party package is [Sparkle](https://sparkle-project.org), which keeps the Mac app up to date.
 
-[![Hotch on the screen edge: hover reveals the readings and a click opens the card, which steps through its four tabs, Hotch, AI, Mac and Desk, then closes as an alert appears beside the tab](docs/marketing/video/hotch-tour.gif)](docs/marketing/video/hotch-tour.mp4)
+[![Hotch on the screen edge: hover opens the card and a click pins it, which steps through its four tabs, Hotch, AI, Mac and Desk, then closes as an alert appears beside the tab](docs/marketing/video/hotch-tour.gif)](docs/marketing/video/hotch-tour.mp4)
 
 The real app on demo data, filmed from its own windows. [Watch the full tour](docs/marketing/video/hotch-tour.mp4), in dark and then light.
 
@@ -10,15 +10,14 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 > **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
 
-## New in 2.6
+## New in 2.6.1
 
-The Mac side tab starts in **Compact**. Hover briefly to reveal all your readings, then click to open the card. Click again, click away or press Escape to close. An amber mark means a session needs your input.
+The Mac side tab stays the same size from the moment you hover until you close the card. Hover to open the card, then click the tab to keep it open. You can also click straight away to pin it. Click again, click outside or press Escape to close.
 
 Choose **Settings → Where Hotch lives → Appearance** on the left or right edge.
 
-- **Compact** keeps the first two selected readings in monochrome. A running Focus clock can replace the last visible reading.
-- **Detailed** keeps every ring visible and opens the card on hover.
-- **Minimal** leaves a narrow handle at the edge until you hover.
+- **Detailed** shows your selected readings in a slimmer tab. A running Focus clock can take the last slot. This is the default, including for anyone who used Compact.
+- **Minimal** keeps a narrow handle in place. It turns amber when a session needs your input.
 
 The tab and floating card use Liquid Glass on macOS 26 and later. Older Macs use a frosted surface. Reduce Transparency gives you an opaque background. The images below use a flat rendering of the material and demo readings.
 
@@ -66,13 +65,13 @@ Native view snapshots with demo data, one per tab, then the Update button and an
 
 ## Install
 
-Download `Hotch-2.6.0.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
+Download `Hotch-2.6.1.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
 
 Hotch is signed with a Developer ID and notarised by Apple, so it opens like any other app. A short welcome helps you choose where it lives, then points to it.
 
 From 2.4.0, Hotch updates itself. Once a day it checks for a new version and shows what changed, with Install, Remind Me Later and Skip This Version. While an update is waiting, the card's footer carries an Update button. To have updates download and install on their own instead, or to stop checking, use **Settings → App updates**; automatic installs wait until the card is closed and no Focus timer or Backpack session is running. Hotch 2.3.0 and earlier cannot update themselves: download the latest version once more and later ones arrive in the app.
 
-To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.6.0.dmg` with the SHA-256 shown next to the file on the release page.
+To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.6.1.dmg` with the SHA-256 shown next to the file on the release page.
 
 Prefer to build it yourself? See [Build from source](#build-from-source).
 

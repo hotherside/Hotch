@@ -17,15 +17,11 @@ enum RailGeometryCheck {
         ]
         let heights: [CGFloat] = [196, 324, CardMetrics.maxHeight]
         check("every readout has at least a 40pt slot", RailGeometry.slot >= 40)
-        check("side readouts fit across the rail", RailGeometry.width >= RailGeometry.slot)
+        check("side target is at least 40pt wide", RailGeometry.width >= 40)
 
         let claude = RailSlotPolicy.Target.provider("claude")
         let codex = RailSlotPolicy.Target.provider("codex")
         let chosen: [RailSlotPolicy.Target] = [claude, codex, .sessions, .memory]
-        check("compact preserves reading order", RailSlotPolicy.compact(chosen) == [claude, codex])
-        check("compact retains a single reading", RailSlotPolicy.compact([.memory]) == [.memory])
-        check("compact gives a running timer the last visible slot",
-              RailSlotPolicy.compact([claude, codex, .sessions, .focus]) == [claude, .focus])
         var policy = RailSlotPolicy()
         check("before any choice the tab shows Claude, Sessions and Memory",
               policy.targets == [claude, .sessions, .memory])
@@ -60,8 +56,6 @@ enum RailGeometryCheck {
         defer { RailGeometry.count = saved }
         for count in 1...RailGeometry.maxCount {
             RailGeometry.count = count
-            check("compact matches one or two visible slots",
-                  RailGeometry.compactSize == CGSize(width: 34, height: count == 1 ? 76 : 120))
             check("\(count) readouts: the side footprint keeps equal room around them",
                   RailGeometry.height == RailGeometry.endInset * 2 + CGFloat(count) * RailGeometry.slot)
             for bottom in [false, true] {
@@ -74,6 +68,8 @@ enum RailGeometryCheck {
             }
         }
         RailGeometry.count = chosen.count
+        check("four side readings fit a 40 × 216pt tab", RailGeometry.width == 40 && RailGeometry.height == 216)
+        check("the Dock bar retains its original width", RailGeometry.bottomWidth == 200)
         for (displayIndex, visible) in displays.enumerated() {
             for side in RailGeometry.Side.allCases {
                 for fraction: CGFloat in [0, 0.5, 1] {

@@ -532,7 +532,7 @@ enum Snapshot {
                                 showsTabs: true, scrollable: false)
                         .background(GlassBackground(radius: CardMetrics.radius))
                         .clipShape(RoundedRectangle(cornerRadius: CardMetrics.radius, style: .continuous))
-                    rail(.expanded).frame(width: RailController.columnSize.width, height: RailController.columnSize.height)
+                    rail(.expanded).frame(width: RailController.tabSize.width, height: RailController.tabSize.height)
                 }
                 caption("Bottom, beside the Dock: resting, open, speaking (label above)")
                 VStack(alignment: .leading, spacing: 14) {
@@ -641,7 +641,7 @@ enum Snapshot {
         func open(_ page: PanelPage) -> some View {
             HStack(alignment: .top, spacing: 8) {
                 card(page)
-                rail(.expanded, page: page).frame(width: RailController.columnSize.width, height: RailController.columnSize.height)
+                rail(.expanded, page: page).frame(width: RailController.tabSize.width, height: RailController.tabSize.height)
             }
         }
         func write<V: View>(_ name: String, _ view: V) {
@@ -661,10 +661,8 @@ enum Snapshot {
         }
 
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        write("compact", rail(.collapsed, style: .compact, clock: false))
-        write("compact-focus", rail(.collapsed, style: .compact))
+        write("tab-idle", rail(.collapsed, clock: false))
         write("minimal", rail(.collapsed, style: .minimal))
-        write("compact-left", rail(.collapsed, side: .left, style: .compact, clock: false))
         write("tab", rail(.collapsed).frame(width: RailController.tabSize.width, height: RailController.tabSize.height))
         write("tab-hover", rail(.collapsed, hovering: true)
             .frame(width: RailController.tabSize.width, height: RailController.tabSize.height))
@@ -676,13 +674,13 @@ enum Snapshot {
         write("open-desk", open(.desk))
         write("tab-left", rail(.collapsed, side: .left).frame(width: RailController.tabSize.width, height: RailController.tabSize.height))
         write("open-left", HStack(alignment: .top, spacing: RailGeometry.cardGap) {
-            rail(.expanded, side: .left).frame(width: RailController.columnSize.width, height: RailController.columnSize.height)
+            rail(.expanded, side: .left).frame(width: RailController.tabSize.width, height: RailController.tabSize.height)
             card(.home)
         })
         // Card and rail apart, so a film can resize the card against a fixed rail.
         for (name, page) in [("home", PanelPage.home), ("ai", .ai), ("mac", .mac), ("desk", .desk)] {
             write("card-\(name)", card(page))
-            write("rail-\(name)", rail(.expanded, page: page).frame(width: RailController.columnSize.width, height: RailController.columnSize.height))
+            write("rail-\(name)", rail(.expanded, page: page).frame(width: RailController.tabSize.width, height: RailController.tabSize.height))
         }
         write("menubar-card", card(.home, menuBar: true))
         write("card-desk-idle", card(.desk, focus: idleFocus))
@@ -816,8 +814,8 @@ enum Snapshot {
             }
             RailView(state: state, pages: fixture.pages, store: fixture.store, sessionStore: fixture.sessions,
                      system: fixture.system, focus: fixture.focus, onTap: {}, onDrag: { _ in })
-                .frame(width: RailController.size(for: phase, side: .right).width, height: RailGeometry.height)
-                .offset(x: visible.maxX - RailController.size(for: phase, side: .right).width,
+                .frame(width: RailController.tabSize.width, height: RailGeometry.height)
+                .offset(x: visible.maxX - RailController.tabSize.width,
                         y: visible.height - rail.maxY)
             Text("Demo data")
                 .font(.system(size: 9, weight: .medium))
