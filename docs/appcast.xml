@@ -3,22 +3,18 @@
     <channel>
         <title>Hotch</title>
         <item>
-            <title>2.6.0</title>
-            <pubDate>Sat, 12 Dec 2026 22:00:45 +1100</pubDate>
+            <title>2.6.1</title>
+            <pubDate>Sat, 12 Dec 2026 22:42:42 +1100</pubDate>
             <link>https://github.com/hotherside/Hotch/releases/latest</link>
-            <sparkle:version>2.6.0</sparkle:version>
-            <sparkle:shortVersionString>2.6.0</sparkle:shortVersionString>
+            <sparkle:version>2.6.1</sparkle:version>
+            <sparkle:shortVersionString>2.6.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **Compact** is the new default for the left and right edges. The first two selected readings stay visible in monochrome. A running Focus clock can take the last visible slot.
-- **Hover for readings, click for the card.** Rest on the tab for a moment to see the full set of rings. Click to open, then click again, click outside or press Escape to dismiss. A session waiting for input leaves an amber mark.
-- In **Settings → Where Hotch lives**, choose **Minimal** for a slim handle or **Detailed** for the previous always-visible rings and hover-to-open behaviour. The bottom bar keeps its existing controls.
-- The side tab and floating card use native Liquid Glass on macOS 26 and later, with a material fallback on older versions and an opaque surface for Reduce Transparency.
-- Home groups Mac readings in one row. Click any reading for details. Clipboard previews on Home and Desk stay hidden until you choose **Show clipboard**.
-- An available update appears beside Settings in the footer.
-- Experimental Linux builds bring the four-tab layout to GNOME.
+            <description sparkle:format="markdown"><![CDATA[- **One step to the card.** Hover over the side tab to open the card. Click to keep it open. The tab stays in place throughout.
+- **Slimmer edges.** The side tab has shorter curves and less padding around the same rings and text. Four readings now fit in 40 × 216 points.
+- **Detailed** replaces Compact automatically and keeps your selected readings. **Minimal** stays a thin handle even when the card opens. The bar by the Dock is unchanged.
 
 ]]></description>
-            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.6.0/Hotch-2.6.0-update.zip" length="6607675" type="application/octet-stream" sparkle:edSignature="Zxk3BGkrAfx5B/wDdAtmRMrU0e345EorD3DYA/1fmh1+r0wcF53QOTOh3xeB/4vQTVpZBeFgoef9W9nf99ltDQ=="/>
+            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.6.1/Hotch-2.6.1-update.zip" length="6584174" type="application/octet-stream" sparkle:edSignature="aLfCfVOJaCeA01qbYSk+WzshRUcLh9QCgnIzO0cItJ7NJlq3rqlAV16ADRwn5Yl52z1kI7O8eIjnMrIrBZ7+Bw=="/>
         </item>
     </channel>
 </rss>
