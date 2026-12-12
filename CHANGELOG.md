@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.6.1
+
+- **One step to the card.** Hover over the side tab to open the card. Click to keep it open. The tab stays in place throughout.
+- **Slimmer edges.** The side tab has shorter curves and less padding around the same rings and text. Four readings now fit in 40 × 216 points.
+- **Detailed** replaces Compact automatically and keeps your selected readings. **Minimal** stays a thin handle even when the card opens. The bar by the Dock is unchanged.
+
 ## 2.6.0
 
 - **Compact** is the new default for the left and right edges. The first two selected readings stay visible in monochrome. A running Focus clock can take the last visible slot.

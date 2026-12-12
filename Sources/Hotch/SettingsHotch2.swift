@@ -41,30 +41,31 @@ struct HotchMoreSettings: View {
                     .font(.system(size: 12))
                     .padding(.top, 8)
                     switch prefs.railStyle {
-                    case .compact: note("See the first two readings. Hover to see all and click to open the card.")
-                    case .minimal: note("A slim handle stays on the edge. Hover for readings and click to open the card.")
+                    case .minimal: note("Hover over the handle to open the card. Click to keep it open.")
                     case .detailed: note("See all readings. Hover to open the card and click to keep it open.")
                     }
                 } else {
                     note("Hover to open the card and click to keep it open.")
                 }
-                Text("Show on the tab")
-                    .font(.system(size: 12))
-                    .padding(.top, 10)
-                HStack(spacing: 14) {
-                    ForEach(HotchPrefs.RailReadout.allCases) { readout in
-                        Toggle(readout.label, isOn: railBinding(readout))
-                            .disabled(!canToggle(readout))
-                            .help(railHelp(readout))
+                if prefs.edgeSide == .bottom || prefs.railStyle == .detailed {
+                    Text("Show on the tab")
+                        .font(.system(size: 12))
+                        .padding(.top, 10)
+                    HStack(spacing: 14) {
+                        ForEach(HotchPrefs.RailReadout.allCases) { readout in
+                            Toggle(readout.label, isOn: railBinding(readout))
+                                .disabled(!canToggle(readout))
+                                .help(railHelp(readout))
+                        }
                     }
-                }
-                .font(.system(size: 12))
-                .toggleStyle(.checkbox)
-                .padding(.top, 6)
-                Toggle("A running Focus timer takes the last slot", isOn: $prefs.railFocusClock)
                     .font(.system(size: 12))
                     .toggleStyle(.checkbox)
                     .padding(.top, 6)
+                    Toggle("A running Focus timer takes the last slot", isOn: $prefs.railFocusClock)
+                        .font(.system(size: 12))
+                        .toggleStyle(.checkbox)
+                        .padding(.top, 6)
+                }
             }
             Toggle("Open the card with ⌥⌘H", isOn: $prefs.shortcutEnabled)
                 .font(.system(size: 12))

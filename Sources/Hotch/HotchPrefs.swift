@@ -63,7 +63,7 @@ final class HotchPrefs: ObservableObject {
     }
 
     enum RailStyle: String, CaseIterable {
-        case compact, detailed, minimal
+        case detailed, minimal
 
         var label: String { rawValue.capitalized }
     }
@@ -127,7 +127,7 @@ final class HotchPrefs: ObservableObject {
         menuBarNetwork = defaults.object(forKey: Keys.network) as? Bool ?? false
         notchAlerts = defaults.object(forKey: Keys.alerts) as? Bool ?? true
         advancedSensors = defaults.object(forKey: Keys.sensors) as? Bool ?? true
-        railStyle = defaults.string(forKey: Keys.railStyle).flatMap(RailStyle.init(rawValue:)) ?? .compact
+        railStyle = defaults.string(forKey: Keys.railStyle).flatMap(RailStyle.init(rawValue:)) ?? .detailed
         anchor = (defaults.string(forKey: Keys.anchor)).flatMap(Anchor.init(rawValue:)) ?? .edge
         edgeSide = (defaults.string(forKey: Keys.edgeSide)).flatMap(EdgeSide.init(rawValue:)) ?? .right
         edgeOffset = defaults.object(forKey: Keys.edgeOffset) as? Double ?? 0.38

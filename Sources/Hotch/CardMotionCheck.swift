@@ -308,31 +308,36 @@ enum CardMotionCheck {
         deps.pages.select(.home)
         rail.start()
         let prefs = HotchPrefs.shared
-        check("side tab defaults to Compact", prefs.railStyle == .compact)
-        for style in [HotchPrefs.RailStyle.compact, .minimal] {
+        check("side tab defaults to Detailed", prefs.railStyle == .detailed)
+        if let defaults = HotchPrefs.defaultsOverride {
+            defaults.set("compact", forKey: "railStyle")
+            check("previous Compact settings open as Detailed", HotchPrefs(defaults: defaults).railStyle == .detailed)
+        }
+        for style in HotchPrefs.RailStyle.allCases {
             prefs.railStyle = style
             _ = spin(card, for: 0.15)
             let rest = rail.restingFrame
-            let expected = style == .compact ? RailGeometry.compactSize : RailGeometry.handleSize
+            let initial = rail.panel.frame
+            let expected = style == .detailed ? RailController.tabSize : RailGeometry.handleSize
             check("\(style): window fits only the resting tab", rest.size == expected && rail.panel.frame.size == expected)
             script.point = CGPoint(x: rest.midX, y: rest.midY)
-            _ = spin(card, for: 0.20)
+            _ = spin(card, for: 0.1)
             check("\(style): a passing pointer leaves the tab alone", rail.state.phase == .collapsed)
             _ = spin(card, for: 0.6)
-            check("\(style): dwell reveals readings without opening the card",
-                  rail.state.phase == .peeking && !card.isShown && rail.panel.frame.size == RailController.columnSize)
+            check("\(style): hover opens the card directly and leaves the tab fixed",
+                  rail.state.phase == .expanded && card.isShown && !card.pinned && rail.panel.frame == initial)
             script.point = CGPoint(x: rest.minX - 500, y: rest.midY)
             _ = spin(card, for: 0.5)
             check("\(style): leaving restores the resting window",
-                  rail.state.phase == .collapsed && rail.panel.frame.size == expected)
+                  rail.state.phase == .collapsed && !card.isShown && rail.panel.frame == initial)
             script.point = CGPoint(x: rest.maxX - 2, y: rest.midY)
             _ = spin(card, for: 0.5)
             rail.tapped()
             _ = spin(card, for: 0.3)
-            check("\(style): click opens and pins", card.isShown && card.pinned)
+            check("\(style): click pins without moving the tab", card.isShown && card.pinned && rail.panel.frame == initial)
             rail.tapped()
             _ = spin(card, for: 0.55)
-            check("\(style): second click stays closed", !card.isShown && rail.state.phase == .collapsed)
+            check("\(style): second click stays closed", !card.isShown && rail.state.phase == .collapsed && rail.panel.frame == initial)
             script.point = CGPoint(x: rest.minX - 500, y: rest.midY)
             _ = spin(card, for: 0.15)
         }
@@ -423,6 +428,9 @@ enum CardMotionCheck {
         script.point = face
         wait(0.45)
         check("second click: once left, hovering opens it again", open && !card.pinned)
+        rail.collapse()
+        wait(0.55)
+        check("dismissal under a stationary pointer does not reopen the card", !open)
         script.point = away
         wait(0.6)
 

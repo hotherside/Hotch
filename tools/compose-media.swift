@@ -92,7 +92,7 @@ for dark in [false, true] {
     let parts = dark ? darkParts : lightParts
     let width = 1320.0, height = 700.0
     let context = canvas(Int(width), Int(height), dark: dark)
-    let tab = load("compact", from: parts), bar = load("bottom", from: parts)
+    let tab = load("tab-idle", from: parts), bar = load("bottom", from: parts)
     let pill = load("pill", from: parts), orb = load("orb", from: parts)
     place(tab, in: context, x: width - Double(tab.width), top: (height - Double(tab.height)) / 2 - 36, dark: dark)
     place(bar, in: context, x: (width - Double(bar.width)) / 2 + 40, top: height - Double(bar.height) - 10, dark: dark)
