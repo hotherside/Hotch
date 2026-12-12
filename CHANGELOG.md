@@ -9,9 +9,8 @@ Notable user-facing changes are recorded here.
 - In **Settings → Where Hotch lives**, choose **Minimal** for a slim handle or **Detailed** for the previous always-visible rings and hover-to-open behaviour. The bottom bar keeps its existing controls.
 - The side tab and floating card use native Liquid Glass on macOS 26 and later, with a material fallback on older versions and an opaque surface for Reduce Transparency.
 - Home groups Mac readings in one row. Click any reading for details. Clipboard previews on Home and Desk stay hidden until you choose **Show clipboard**.
+- An available update appears beside Settings in the footer.
 - Experimental Linux builds bring the four-tab layout to GNOME.
-
-- macOS: an available update is a violet Update button beside Settings in the card's footer, where it is seen at a glance, and the footer keeps its status line.
 
 ## 2.5.0
 
