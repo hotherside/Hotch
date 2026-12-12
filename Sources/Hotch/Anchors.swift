@@ -34,6 +34,7 @@ enum AnchorMotion {
     /// Resting on the tab's face, rather than pushing against the screen
     /// edge, waits a little longer: the tab now covers a scroll bar's width.
     static let tabDwell: TimeInterval = 0.24
+    static let reveal: TimeInterval = 0.35
     static let leave: TimeInterval = 0.3
     static var glide: TimeInterval { HMotion.reduceMotion ? 0.01 : 0.28 }
     static let poll: TimeInterval = 0.025
@@ -171,11 +172,26 @@ struct GlassBackground: View {
 struct GlassShape<S: Shape>: View {
     var shape: S
     @Environment(\.snapshotRendering) private var snapshot
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var opaque: Bool { reduceTransparency || HMotion.reduceTransparency }
+
     var body: some View {
+        if #available(macOS 26.0, *), !snapshot, !opaque {
+            // Keep small numbers legible over contrasting windows. The
+            // system owns the refraction, highlights and backdrop blur.
+            Color.clear.glassEffect(.regular, in: shape)
+                .overlay(shape.fill(Dynamic.color(dark: .init(white: 0.08, alpha: 0.20),
+                                                  light: .init(white: 1, alpha: 0.20))))
+        } else {
+            fallback
+        }
+    }
+
+    private var fallback: some View {
         // ImageRenderer cannot rasterise a material, so renders get a flat
         // stand-in of the same tone.
-        shape.fill(snapshot || HMotion.reduceTransparency ? AnyShapeStyle(Dynamic.color(dark: .init(white: 0.13, alpha: HMotion.reduceTransparency ? 1 : 0.96),
-                                                          light: .init(white: 0.96, alpha: HMotion.reduceTransparency ? 1 : 0.97)))
+        shape.fill(snapshot || opaque ? AnyShapeStyle(Dynamic.color(dark: .init(white: 0.13, alpha: opaque ? 1 : 0.96),
+                                                          light: .init(white: 0.96, alpha: opaque ? 1 : 0.97)))
                             : AnyShapeStyle(.regularMaterial))
             .overlay(shape.fill(Dynamic.color(dark: .init(white: 0.08, alpha: 0.45), light: .init(white: 1, alpha: 0.35))))
             .overlay(shape.stroke(Dynamic.color(dark: .init(white: 1, alpha: 0.14), light: .init(white: 0, alpha: 0.12)), lineWidth: 0.75))
@@ -351,13 +367,17 @@ final class CardPanelController {
 
 @MainActor
 final class RailState: ObservableObject {
-    enum Phase: Equatable { case collapsed, expanded, alert }
+    enum Phase: Equatable { case collapsed, peeking, expanded, alert }
+    @Published var style: HotchPrefs.RailStyle = .detailed
+
+    var restingStyle: HotchPrefs.RailStyle { side == .bottom ? .detailed : style }
+    var visibleStyle: HotchPrefs.RailStyle {
+        phase == .expanded || phase == .peeking ? .detailed : restingStyle
+    }
     @Published var phase: Phase = .collapsed
     @Published var side: HotchPrefs.EdgeSide = .right
     @Published var alert: LiveActivity?
     @Published var dragging = false
-    /// How far below the window's top the current shape is drawn.
-    @Published var inset: CGFloat = 0
     /// The readouts Settings chose, held steady while a card is open.
     @Published var readouts = RailSlotPolicy().targets
     /// The pointer is over the tab (or pressing the edge beside it). Set from
@@ -397,26 +417,14 @@ final class ShadowFollower {
     }
 }
 
-/// Three glanceable status targets on the screen edge. The card carries the
-/// full navigation, so opening it never repacks the tab under the pointer.
-/// Drag it to another display or to the left, right or bottom edge.
-///
-/// **The window never moves while the rail changes shape.** It is as tall as
-/// every shape at this position and its top and screen-edge side stay put;
-/// the view draws each shape at a fixed distance from that corner. A change
-/// of shape is then pure SwiftUI animation. Resizing the window mid-morph,
-/// as 2.1 did, put the shape in the wrong place for a frame and made it
-/// jump wherever the tab and column were clamped differently (near the top
-/// or bottom of the screen).
+/// The side tab has separate resting, preview and card states. Resize
+/// the panel around the stored position so only the visible tab takes
+/// clicks. The Dock bar and Detailed style keep their full size.
 @MainActor
 final class RailController {
     /// The shapes as drawn: the resting tab, the open column, an alert.
     static var tabSize: CGSize { CGSize(width: RailGeometry.width, height: RailGeometry.height) }
     static var columnSize: CGSize { tabSize }
-    /// An alert keeps the tab's shape. The message is a label in a window of
-    /// its own beside the tab (`DockLabel`), the way the Dock names an app: a
-    /// bar grown out of the narrow tab read as a finger raised at the screen.
-    static var alertSize: CGSize { tabSize }
     /// Lying along the bottom it is a second, smaller Dock in the space beside
     /// the real one: the same height and the same gap under it, worked out
     /// from the strip macOS keeps clear for the Dock (51pt here: a 44pt Dock
@@ -431,12 +439,14 @@ final class RailController {
     static var barSize: CGSize { CGSize(width: RailGeometry.bottomWidth, height: dock.height) }
     static var barOpenSize: CGSize { barSize }
 
-    static func size(for phase: RailState.Phase, side: HotchPrefs.EdgeSide) -> CGSize {
-        if side == .bottom { return phase == .expanded ? barOpenSize : barSize }
-        switch phase {
-        case .collapsed: return tabSize
-        case .expanded: return columnSize
-        case .alert: return alertSize
+    static func size(for phase: RailState.Phase, side: HotchPrefs.EdgeSide,
+                     style: HotchPrefs.RailStyle = .detailed) -> CGSize {
+        if side == .bottom { return barSize }
+        if phase == .expanded || phase == .peeking { return columnSize }
+        switch style {
+        case .compact: return RailGeometry.compactSize
+        case .minimal: return RailGeometry.handleSize
+        case .detailed: return tabSize
         }
     }
 
@@ -449,7 +459,6 @@ final class RailController {
     private var timer: Timer?
     private var insideSince: Date?
     private var outsideSince: Date?
-    private var settleWork: DispatchWorkItem?
     /// Where the pointer holds the shape, as a share of its size, so the
     /// shape can turn to face another edge without leaving the pointer.
     private var dragStart: (grab: CGPoint, reopen: Bool, pinned: Bool)?
@@ -531,10 +540,13 @@ final class RailController {
         if state.readouts != slotPolicy.targets { state.readouts = slotPolicy.targets }
         // One slot per readout: a new count changes the tab's length, so the
         // windows are resized in place, keeping its spot on the edge.
-        guard RailGeometry.count != state.readouts.count else { return }
+        guard RailGeometry.count != state.readouts.count || state.style != prefs.railStyle else { return }
+        state.style = prefs.railStyle
         RailGeometry.count = state.readouts.count
-        guard dragStart == nil, !landing, state.phase != .alert else { return }
-        state.inset = inset(for: state.phase)
+        guard dragStart == nil, !landing else { return }
+        if state.phase == .alert { showLabel(); return }
+        if state.phase == .peeking && state.restingStyle == .detailed { set(.collapsed); return }
+        panel.hasShadow = state.visibleStyle == .detailed
         panel.setFrame(panelFrame(for: state.phase), display: true)
         if state.phase == .expanded { card.reposition() }
         shadow.follow(for: 0.05)
@@ -583,23 +595,14 @@ final class RailController {
         return CGRect(x: x, y: y, width: size.width, height: size.height)
     }
 
-    /// The window for a phase: tall enough for every shape at this position,
-    /// as wide as the shape (an alert is wide). Top and edge side are the
-    /// same for every phase.
+    /// Match the actual window to the visible tab. A transparent full-size
+    /// window here would still block the underlying app's scroll bar.
     private func panelFrame(for phase: RailState.Phase) -> CGRect {
-        guard let screen else { return CGRect(origin: .zero, size: Self.columnSize) }
-        if state.side == .bottom { return frame(for: Self.size(for: phase, side: .bottom)) }
-        let shapes = [Self.tabSize, Self.columnSize, Self.alertSize].map { frame(for: $0) }
-        let top = shapes.map(\.maxY).max() ?? 0
-        let bottom = shapes.map(\.minY).min() ?? 0
-        let width = phase == .alert ? Self.alertSize.width : Self.columnSize.width
-        let x = state.side == .right ? screen.frame.maxX - width : screen.frame.minX
-        return CGRect(x: x, y: bottom, width: width, height: top - bottom)
+        frame(for: Self.size(for: phase, side: state.side, style: state.style))
     }
 
-    /// The resting tab or bar on screen. Welcome points at it when done.
-    var restingFrame: CGRect { frame(for: Self.size(for: .collapsed, side: state.side)) }
-    private var openFrame: CGRect { frame(for: Self.size(for: .expanded, side: state.side)) }
+    var restingFrame: CGRect { panelFrame(for: .collapsed) }
+    private var openFrame: CGRect { panelFrame(for: .expanded) }
     /// The alert's label, for the motion check's pointer.
     var alertLabelFrame: CGRect { label.frame }
 
@@ -607,14 +610,9 @@ final class RailController {
     /// along the bottom, above the bar).
     private var bubbleFrame: CGRect { label.frame }
 
-    private func inset(for phase: RailState.Phase) -> CGFloat {
-        guard state.side != .bottom else { return 0 }
-        return panelFrame(for: phase).maxY - frame(for: Self.size(for: phase, side: state.side)).maxY
-    }
-
     func start() {
         state.side = prefs.edgeSide
-        state.inset = inset(for: .collapsed)
+        panel.hasShadow = state.visibleStyle == .detailed
         panel.setFrame(panelFrame(for: .collapsed), display: true)
         panel.orderFrontRegardless()
         applyVisibility()
@@ -629,7 +627,6 @@ final class RailController {
     func stop() {
         timer?.invalidate()
         timer = nil
-        settleWork?.cancel()
         removeClickMonitor()
         card.hide()
         label.hide()
@@ -646,7 +643,6 @@ final class RailController {
         if state.side != prefs.edgeSide && state.phase != .alert {
             let reopen = state.phase == .expanded
             let pinned = card.pinned
-            settleWork?.cancel()
             removeClickMonitor()
             card.hide()
             withAnimation(AnchorMotion.morph) {
@@ -657,9 +653,9 @@ final class RailController {
             return
         }
         state.side = prefs.edgeSide
-        settleWork?.cancel()
-        state.inset = inset(for: state.phase)
+        panel.hasShadow = state.visibleStyle == .detailed
         panel.setFrame(panelFrame(for: state.phase), display: true)
+        if state.phase == .alert { showLabel() }
         card.reposition()
         shadow.follow(for: 0.05)
     }
@@ -667,48 +663,34 @@ final class RailController {
     // MARK: Phases
 
     private func set(_ phase: RailState.Phase) {
-        let target = panelFrame(for: phase)
-        settleWork?.cancel()
-        // A bigger window is put in place before the shape grows into it, a
-        // smaller one once the shape has shrunk. Both keep the corner on the
-        // edge where they are, so neither moves what is drawn.
-        let cover = panel.frame.union(target)
-        if !Self.same(cover, panel.frame) { panel.setFrame(cover, display: true) }
-        withAnimation(AnchorMotion.morph) {
-            state.phase = phase
-            state.inset = inset(for: phase)
-        }
+        insideSince = nil
+        outsideSince = nil
+        state.phase = phase
         refreshReadouts()
-        shadow.follow()
+        panel.hasShadow = state.visibleStyle == .detailed
+        let target = panelFrame(for: phase)
+        if panel.frame != target { panel.setFrame(target, display: true) }
+        if panel.hasShadow { shadow.follow() }
         applyVisibility()
-        if phase == .alert, let alert = state.alert, let screen {
+        showLabel()
+    }
+
+    private func showLabel() {
+        if state.phase == .alert, let alert = state.alert, let screen {
             let tab = restingFrame
             if state.side == .bottom {
                 label.show(alert, over: tab.minX + RailView.barCenter(for: alert, readouts: state.readouts),
                            above: tab.maxY + 6, on: screen.frame)
             } else {
                 label.show(alert, beside: tab,
-                           centerY: tab.maxY - RailView.bubbleCenter(for: alert, readouts: state.readouts),
+                           centerY: state.visibleStyle == .detailed
+                                ? tab.maxY - RailView.bubbleCenter(for: alert, readouts: state.readouts)
+                                : tab.midY,
                            tabOnRight: state.side == .right, on: screen.frame)
             }
         } else {
             label.hide()
         }
-        guard !Self.same(cover, target) else { return }
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.state.phase == phase else { return }
-                self.panel.setFrame(target, display: true)
-                self.shadow.follow(for: 0.05)
-            }
-        }
-        settleWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + AnchorMotion.settle, execute: work)
-    }
-
-    private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
-        abs(a.minX - b.minX) < 0.5 && abs(a.minY - b.minY) < 0.5
-            && abs(a.width - b.width) < 0.5 && abs(a.height - b.height) < 0.5
     }
 
     func expand(pinned: Bool = false) {
@@ -730,8 +712,10 @@ final class RailController {
             return RailGeometry.cardFrame(size: size, rail: column, visible: visible,
                                           side: edge, attachment: attachment)
         }
-        if pinned { installClickMonitor() }
-        Haptics.tap()
+        if pinned {
+            installClickMonitor()
+            Haptics.tap()
+        }
     }
 
     func collapse() {
@@ -754,7 +738,7 @@ final class RailController {
             card.pinned = true
             installClickMonitor()
             Haptics.tap()
-        case .collapsed, .alert:
+        case .collapsed, .peeking, .alert:
             expand(pinned: true)
         }
     }
@@ -799,22 +783,38 @@ final class RailController {
             // about); resting on it does not open the card.
             let onAlert = state.phase == .alert && bubbleFrame.insetBy(dx: -2, dy: -4).contains(point)
             let onFace = tab.contains(point) && !(stepAside && state.phase == .collapsed)
-            let over = (onEdge || onFace) && !onAlert
+            let revealing = state.restingStyle != .detailed
+            // Minimal never activates over the neighbouring application's
+            // content. An alert retains its own clickable label until it ends.
+            let edgeHit = onEdge && (!revealing || tab.contains(point))
+            let over = (edgeHit || onFace) && !onAlert
             setHovering(over)
             if holdUntilExit {
                 if !over { holdUntilExit = false }
                 insideSince = nil
             } else if over {
                 if let since = insideSince {
-                    let dwell = onEdge ? AnchorMotion.dwell : AnchorMotion.tabDwell
+                    let dwell = revealing ? AnchorMotion.reveal : (onEdge ? AnchorMotion.dwell : AnchorMotion.tabDwell)
                     if now.timeIntervalSince(since) >= dwell {
-                        expand()
+                        if !revealing { expand() }
+                        else if state.phase == .collapsed { set(.peeking) }
                     }
                 } else {
                     insideSince = now
                 }
             } else {
                 insideSince = nil
+            }
+        case .peeking:
+            // A preview never escalates to a card without an explicit click.
+            let over = openFrame.contains(point)
+            setHovering(over)
+            if over || pointer.buttons() != 0 {
+                outsideSince = nil
+            } else if let since = outsideSince {
+                if now.timeIntervalSince(since) >= AnchorMotion.leave { set(.collapsed) }
+            } else {
+                outsideSince = now
             }
         case .expanded:
             setHovering(false)
@@ -847,21 +847,19 @@ final class RailController {
                 guard state.phase != .alert, !landing else { return }
                 // Pick up just the drawn shape as the window, so it can
                 // change shape under the pointer.
-                let size = Self.size(for: state.phase, side: state.side)
+                let size = Self.size(for: state.phase, side: state.side, style: state.style)
                 let x = state.side == .right ? panel.frame.maxX - size.width : panel.frame.minX
-                let shape = CGRect(x: x, y: panel.frame.maxY - state.inset - size.height,
+                let shape = CGRect(x: x, y: panel.frame.maxY - size.height,
                                    width: size.width, height: size.height)
                 let grab = CGPoint(x: (mouse.x - shape.minX) / shape.width, y: (mouse.y - shape.minY) / shape.height)
                 dragStart = (grab, state.phase == .expanded, card.pinned)
                 setHovering(false)
-                settleWork?.cancel()
                 removeClickMonitor()
                 card.hide()
-                state.inset = 0
                 panel.setFrame(shape, display: true)
                 withAnimation(AnchorMotion.morph) {
                     state.dragging = true
-                            }
+                }
                 shadow.follow()
             }
             guard let start = dragStart else { return }
@@ -870,7 +868,7 @@ final class RailController {
                 state.side = edge
                 shadow.follow()
             }
-            let size = Self.size(for: state.phase, side: state.side)
+            let size = Self.size(for: state.phase, side: state.side, style: state.style)
             let x = min(max(mouse.x - start.grab.x * size.width, screen.frame.minX), screen.frame.maxX - size.width)
             let y = min(max(mouse.y - start.grab.y * size.height, screen.frame.minY), visible.maxY - size.height)
             panel.setFrame(CGRect(x: x, y: y, width: size.width, height: size.height), display: true)
@@ -904,8 +902,9 @@ final class RailController {
     private func land(reopen: Bool, pinned: Bool) {
         landing = true
         let phase: RailState.Phase = reopen ? .expanded : .collapsed
+        state.phase = phase
+        panel.hasShadow = state.visibleStyle == .detailed
         let target = panelFrame(for: phase)
-        withAnimation(AnchorMotion.morph) { state.inset = inset(for: phase) }
         shadow.follow(for: AnchorMotion.glide + 0.1)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = AnchorMotion.glide
@@ -915,7 +914,7 @@ final class RailController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.landing = false
-                self.panel.setFrame(target, display: true)
+                self.panel.setFrame(self.panelFrame(for: phase), display: true)
                 withAnimation(AnchorMotion.morph) { self.state.dragging = false }
                 self.shadow.follow()
                 self.applyVisibility()
@@ -932,9 +931,19 @@ final class RailController {
 
     // MARK: Alerts
 
-    /// The tab grows into a short message for a few seconds, then folds back.
+    /// An alert label can appear beside the resting tab.
     func present(_ activity: LiveActivity, done: @escaping () -> Void) {
         guard state.phase == .collapsed, dragStart == nil, !landing else { done(); return }
+        // With a visible quiet tab the persistent badge already conveys
+        // this request. Still surface timers, warnings and full-screen alerts.
+        if state.restingStyle != .detailed, !stepAside,
+           activity.key.hasPrefix("need-"),
+           card.deps.sessionStore.sessions.contains(where: {
+               $0.activity == .needsInput && activity.key == "need-\($0.id)"
+           }) {
+            done()
+            return
+        }
         state.alert = activity
         set(.alert)
         DispatchQueue.main.asyncAfter(deadline: .now() + activity.hold) { [weak self] in
@@ -995,7 +1004,7 @@ struct RailView: View {
     /// a side.
     private var bottom: Bool { state.side == .bottom }
     private var mode: UsageDisplayMode { settings.displayMode }
-    private var size: CGSize { RailController.size(for: state.phase, side: state.side) }
+    private var size: CGSize { RailController.size(for: state.phase, side: state.side, style: state.style) }
 
     // MARK: Metrics
 
@@ -1048,15 +1057,19 @@ struct RailView: View {
 
     @ViewBuilder
     private var outline: some View {
-        if state.dragging {
+        if state.visibleStyle == .minimal {
+            Capsule().fill(needsYou ? HP.amber : HP.text2)
+                .padding(.horizontal, 1)
+        } else if state.dragging {
             // Off the edge it has nothing to blend into: a plain rounded
             // body, the tapers folded away.
             GlassBackground(radius: 14)
-                .padding(bottom ? .horizontal : .vertical, Self.taper * 0.4)
+                .padding(bottom ? .horizontal : .vertical, state.visibleStyle == .compact ? 4 : Self.taper * 0.4)
                 .transition(.opacity)
         } else {
-            let shape = RailShape(edge: state.side, taper: Self.taper,
-                                  tabWidth: bottom ? nil : RailController.tabSize.width,
+            let shape = RailShape(edge: state.side,
+                                  taper: state.visibleStyle == .compact ? RailGeometry.compactInset : Self.taper,
+                                  tabWidth: nil,
                                   // Alerts speak through the label; the shape never grows.
                                   bubble: 0,
                                   bubbleCenter: 0,
@@ -1094,11 +1107,7 @@ struct RailView: View {
             Divider()
             Button("Hotch Settings…") { onOpenSettings() }
         }
-        // Drawn at a fixed distance from the window's corner on the edge, so
-        // the window can be resized without moving anything on screen.
-        .padding(.top, state.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: windowCorner)
-        .animation(AnchorMotion.morph, value: state.phase)
         .animation(AnchorMotion.morph, value: state.dragging)
     }
 
@@ -1116,7 +1125,16 @@ struct RailView: View {
         ZStack(alignment: right ? .topTrailing : .topLeading) {
             outline
             slots
-                .frame(width: RailController.tabSize.width, height: size.height)
+                .frame(width: size.width, height: size.height)
+            if needsYou && state.visibleStyle != .detailed {
+                let minimal = state.visibleStyle == .minimal
+                Image(systemName: minimal ? "exclamationmark" : "exclamationmark.circle.fill")
+                    .font(.system(size: minimal ? 10 : 12, weight: .bold))
+                    .foregroundStyle(minimal ? Color(nsColor: .windowBackgroundColor) : HP.amber)
+                    .frame(width: minimal ? size.width : 14, height: minimal ? size.height : 14)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -1153,7 +1171,16 @@ struct RailView: View {
     private var slots: some View {
         Button(action: onTap) {
             Group {
-                if bottom {
+                if state.visibleStyle == .minimal {
+                    Color.clear
+                } else if state.visibleStyle == .compact {
+                    VStack(spacing: 0) {
+                        ForEach(RailSlotPolicy.compact(state.readouts), id: \.self) { target in
+                            compactReading(target)
+                                .frame(width: size.width, height: RailGeometry.slot)
+                        }
+                    }
+                } else if bottom {
                     HStack(spacing: 0) {
                         ForEach(state.readouts, id: \.self) { readout($0) }
                     }
@@ -1165,6 +1192,7 @@ struct RailView: View {
                     .padding(.vertical, RailGeometry.endInset)
                 }
             }
+            .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1173,7 +1201,6 @@ struct RailView: View {
         .accessibilityValue(summary)
         .accessibilityHint(state.phase == .expanded ? "Keeps the card open, or closes it if it is kept open"
                                                     : "Opens the card. Drag to move it.")
-        .help(summary)
     }
 
     private func readout(_ target: RailSlotPolicy.Target) -> some View {
@@ -1182,7 +1209,40 @@ struct RailView: View {
     }
 
     private var summary: String {
-        state.readouts.map(sectionValue).filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+        var values = state.readouts.map(sectionValue).filter { !$0.isEmpty }
+        if needsYou && !state.readouts.contains(.sessions) { values.insert("Session needs input", at: 0) }
+        return values.joined(separator: " \u{00B7} ")
+    }
+
+    @ViewBuilder
+    private func compactReading(_ target: RailSlotPolicy.Target) -> some View {
+        VStack(spacing: 3) {
+            switch target {
+            case .provider(let id):
+                BrandMark(kind: ProviderIdentity.identity(for: id).mark, size: 15, tint: HP.text2)
+                compactPercent(tightest(id)?.percent(mode))
+            case .sessions:
+                Image(systemName: "terminal").foregroundStyle(HP.text2)
+                Text("\(sessionStore.sessions.filter { $0.activity <= .shell }.count)")
+            case .memory:
+                Image(systemName: "memorychip").foregroundStyle(HP.text2)
+                compactPercent(system.latest?.memory.usedPercent)
+            case .cpu:
+                Image(systemName: "cpu").foregroundStyle(HP.text2)
+                compactPercent(system.latest?.cpu.total)
+            case .focus:
+                if let focus { AnchorFocusReadout(focus: focus, style: .compact) }
+            }
+        }
+        .font(.system(size: 11, weight: .semibold, design: .rounded))
+        .foregroundStyle(HP.text)
+        .monospacedDigit()
+        .lineLimit(1)
+    }
+
+    private func compactPercent(_ reading: Double?) -> some View {
+        Text(reading.map { "\(SysFmt.percent($0))%" } ?? "–")
+            .minimumScaleFactor(0.9)
     }
 
     /// Memory gives the Mac slot its live context. The ring
@@ -1192,7 +1252,7 @@ struct RailView: View {
         let color: Color = switch memory?.pressure {
         case .critical: HP.red
         case .warning: HP.amber
-        default: HP.memory
+        default: HP.text2
         }
         return readout(memory.map { SysFmt.percent($0.usedPercent) }, unit: "%",
                        tint: memory?.pressure == .critical ? HP.red : HP.text) {

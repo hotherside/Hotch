@@ -31,6 +31,23 @@ struct HotchMoreSettings: View {
                     .fixedSize()
                 }
                 .padding(.top, 8)
+                if prefs.edgeSide != .bottom {
+                    Picker("Appearance", selection: $prefs.railStyle) {
+                        ForEach(HotchPrefs.RailStyle.allCases, id: \.self) { style in
+                            Text(style.label).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .font(.system(size: 12))
+                    .padding(.top, 8)
+                    switch prefs.railStyle {
+                    case .compact: note("See the first two readings. Hover to see all and click to open the card.")
+                    case .minimal: note("A slim handle stays on the edge. Hover for readings and click to open the card.")
+                    case .detailed: note("See all readings. Hover to open the card and click to keep it open.")
+                    }
+                } else {
+                    note("Hover to open the card and click to keep it open.")
+                }
                 Text("Show on the tab")
                     .font(.system(size: 12))
                     .padding(.top, 10)
@@ -53,7 +70,9 @@ struct HotchMoreSettings: View {
                 .font(.system(size: 12))
                 .toggleStyle(.checkbox)
                 .padding(.top, 8)
-            note("The edge tab shows what you tick above, one slot each, with a ring of usage for each AI provider. Hover the tab to peek at the card; click it to keep the card open. The card's own tabs, Hotch, AI, Mac and Desk, take you everywhere else. Notch brings back the original top-of-screen view. Pill and orb can sit anywhere.")
+            if prefs.anchor == .edge {
+                note("Drag the tab to move it. Click again or press Escape to close the card.")
+            }
 
             header("Menu bar").padding(.top, 18)
             Text("Show beside the usage number")

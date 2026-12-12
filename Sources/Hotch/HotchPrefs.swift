@@ -62,6 +62,15 @@ final class HotchPrefs: ObservableObject {
         }
     }
 
+    enum RailStyle: String, CaseIterable {
+        case compact, detailed, minimal
+
+        var label: String { rawValue.capitalized }
+    }
+
+    @Published var railStyle: RailStyle {
+        didSet { defaults.set(railStyle.rawValue, forKey: Keys.railStyle) }
+    }
     @Published var anchor: Anchor { didSet { defaults.set(anchor.rawValue, forKey: Keys.anchor) } }
     @Published var edgeSide: EdgeSide { didSet { defaults.set(edgeSide.rawValue, forKey: Keys.edgeSide) } }
     /// Where the rail sits down the edge: 0 is the top of the usable screen,
@@ -118,6 +127,7 @@ final class HotchPrefs: ObservableObject {
         menuBarNetwork = defaults.object(forKey: Keys.network) as? Bool ?? false
         notchAlerts = defaults.object(forKey: Keys.alerts) as? Bool ?? true
         advancedSensors = defaults.object(forKey: Keys.sensors) as? Bool ?? true
+        railStyle = defaults.string(forKey: Keys.railStyle).flatMap(RailStyle.init(rawValue:)) ?? .compact
         anchor = (defaults.string(forKey: Keys.anchor)).flatMap(Anchor.init(rawValue:)) ?? .edge
         edgeSide = (defaults.string(forKey: Keys.edgeSide)).flatMap(EdgeSide.init(rawValue:)) ?? .right
         edgeOffset = defaults.object(forKey: Keys.edgeOffset) as? Double ?? 0.38
@@ -141,6 +151,7 @@ final class HotchPrefs: ObservableObject {
         static let network = "menuBarNetwork"
         static let alerts = "notchAlerts"
         static let sensors = "advancedSensors"
+        static let railStyle = "railStyle"
         static let anchor = "anchor"
         static let edgeSide = "edgeSide"
         static let edgeOffset = "edgeOffset"

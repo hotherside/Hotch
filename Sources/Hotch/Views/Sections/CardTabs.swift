@@ -193,47 +193,39 @@ struct HomeMacTiles: View {
     let nav: SectionNav
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+        HStack(spacing: 0) {
             if let snap = system.latest {
-                tile("CPU", "\(SysFmt.percent(snap.cpu.total))%", action: { nav.openDetail(.cpu) }) {
-                    Sparkline(values: Array(system.cpuHistory.suffix(30)), maxValue: 100,
-                              color: HP.cpu, lineWidth: 1.2)
+                reading("CPU", "\(SysFmt.percent(snap.cpu.total))%") { nav.openDetail(.cpu) }
+                Divider().frame(height: 25)
+                reading("Memory", "\(SysFmt.percent(snap.memory.usedPercent))%",
+                        tint: snap.memory.pressure == .normal ? HP.text : HP.pressure(snap.memory.pressure)) {
+                    nav.openDetail(.memory)
                 }
-                tile("Memory", "\(SysFmt.percent(snap.memory.usedPercent))%",
-                     action: { nav.openDetail(.memory) }) {
-                    MemoryBar(memory: snap.memory, height: 5)
-                }
+                Divider().frame(height: 25)
                 let thermal = Thermals(snap.thermal)
-                tile("Thermals", thermal.value, tint: thermal.color, action: { nav.go(.mac) }) {
-                    HStack(spacing: 4) {
-                        Circle().fill(thermal.color).frame(width: 5, height: 5)
-                        Text(thermal.caption).lineLimit(1)
-                    }
-                    .font(.system(size: 10.5)).foregroundStyle(HP.text3)
-                }
+                reading("Thermals", thermal.value, tint: thermal.color) { nav.go(.mac) }
+                    .help(thermal.caption)
             } else {
-                ForEach(0..<3, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(HP.tile).frame(height: 66)
-                }
+                Text("Waiting for readings").font(.system(size: CT.body)).foregroundStyle(HP.text2)
+                    .frame(maxWidth: .infinity, minHeight: 48)
             }
         }
+        .padding(2)
+        .tile(radius: 12)
     }
 
-    private func tile<Chart: View>(_ label: String, _ value: String, tint: Color = HP.text,
-                                   action: @escaping () -> Void,
-                                   @ViewBuilder chart: () -> Chart) -> some View {
+    private func reading(_ label: String, _ value: String, tint: Color = HP.text,
+                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label).font(.system(size: CT.caption)).foregroundStyle(HP.text2)
                 Text(value).font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(tint).lineLimit(1)
-                chart().frame(height: 14)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(TileButtonStyle(radius: 12))
+        .buttonStyle(RowButtonStyle())
         .accessibilityElement(children: .combine)
     }
 
@@ -252,7 +244,7 @@ struct HomeMacTiles: View {
             let severity = max(worst.map(level) ?? 0,
                                thermal.state == .critical ? 2 : (thermal.state == .serious ? 1 : 0))
             value = SysFmt.temp(worst?.tempC ?? thermal.cpuTempC) ?? SysFmt.thermal(thermal.state)
-            color = severity == 2 ? HP.red : (severity == 1 ? HP.amber : HP.ok)
+            color = severity == 2 ? HP.red : (severity == 1 ? HP.amber : HP.text)
             if severity > 0, let worst {
                 caption = "\(worst.name) \(severity == 2 ? "hot" : "warm")"
             } else if let top = thermal.fans.map(\.rpm).max() {
@@ -343,11 +335,29 @@ struct ClipboardRows: View {
     let now: Date
     var limit: Int = ClipboardStore.maxItems
     @State private var copiedID: Int?
+    // Only mount the previews on demand, including their VoiceOver labels.
+    // A new visit to Home or Desk starts closed.
+    @State private var revealed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(clipboard.items.prefix(limit)) { item in
-                row(item)
+            Button { revealed.toggle() } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: revealed ? "eye.slash" : "eye")
+                    Text(revealed ? "Hide clipboard" : "Show clipboard")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(revealed ? 90 : 0))
+                }
+                .font(.system(size: CT.body, weight: .medium))
+                .foregroundStyle(HP.text2)
+                .padding(.horizontal, 6).frame(height: 30)
+            }
+            .buttonStyle(RowButtonStyle())
+            if revealed {
+                ForEach(clipboard.items.prefix(limit)) { item in
+                    row(item)
+                }
             }
         }
     }

@@ -607,13 +607,15 @@ enum Snapshot {
             return model
         }
         func rail(_ phase: RailState.Phase, side: HotchPrefs.EdgeSide = .right,
-                  page: PanelPage = .home, hovering: Bool = false) -> some View {
+                  page: PanelPage = .home, hovering: Bool = false,
+                  style: HotchPrefs.RailStyle = .detailed, clock: Bool = true) -> some View {
             let state = RailState()
             state.phase = phase
             state.side = side
             state.hovering = hovering
+            state.style = style
             var policy = RailSlotPolicy()
-            policy.update(chosen: Snapshot.demoReadouts, focusClock: true, focusActive: focus.isRunning,
+            policy.update(chosen: Snapshot.demoReadouts, focusClock: clock, focusActive: focus.isRunning,
                           expanded: phase == .expanded)
             state.readouts = policy.targets
             if phase == .alert { state.alert = alert }
@@ -659,6 +661,10 @@ enum Snapshot {
         }
 
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        write("compact", rail(.collapsed, style: .compact, clock: false))
+        write("compact-focus", rail(.collapsed, style: .compact))
+        write("minimal", rail(.collapsed, style: .minimal))
+        write("compact-left", rail(.collapsed, side: .left, style: .compact, clock: false))
         write("tab", rail(.collapsed).frame(width: RailController.tabSize.width, height: RailController.tabSize.height))
         write("tab-hover", rail(.collapsed, hovering: true)
             .frame(width: RailController.tabSize.width, height: RailController.tabSize.height))

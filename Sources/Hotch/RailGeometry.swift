@@ -12,6 +12,12 @@ enum RailGeometry {
     /// so the tab's size never moves with the data it shows.
     nonisolated(unsafe) static var count = 3
     static let maxCount = 5
+    static let compactInset: CGFloat = 16
+    static let compactWidth: CGFloat = 34
+    static let handleSize = CGSize(width: 8, height: 64)
+    static var compactSize: CGSize {
+        CGSize(width: compactWidth, height: 2 * compactInset + slot * CGFloat(min(count, 2)))
+    }
     static let endInset: CGFloat = 46
     static let bottomInset: CGFloat = 12
     static var height: CGFloat { endInset * 2 + slot * CGFloat(count) }
@@ -90,6 +96,14 @@ struct RailSlotPolicy {
         case provider(String)
         case sessions, memory, cpu, focus
     }
+    /// A running clock replaces the last visible item even if the
+    /// detailed list places it beyond the first two slots.
+    static func compact(_ all: [Target]) -> [Target] {
+        var visible = Array(all.prefix(2))
+        if all.count > 2, all.last == .focus { visible[1] = .focus }
+        return visible
+    }
+
     static let standard: [Target] = [.provider("claude"), .sessions, .memory]
     private(set) var targets: [Target] = RailSlotPolicy.standard
     private var wasExpanded = false

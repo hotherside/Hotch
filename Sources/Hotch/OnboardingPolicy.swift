@@ -62,8 +62,8 @@ enum WelcomeCopy {
         switch anchor {
         case .edge:
             switch side {
-            case .right: return "On the right edge of your screen. Hover the tab to peek, or click to keep it open."
-            case .left: return "On the left edge of your screen. Hover the tab to peek, or click to keep it open."
+            case .right: return "On the right edge of your screen. Hover for more or click to open the card."
+            case .left: return "On the left edge of your screen. Hover for more or click to open the card."
             case .bottom: return "Beside the Dock. Hover to peek, or click to keep it open."
             }
         case .notch:

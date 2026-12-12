@@ -2,7 +2,14 @@
 
 Notable user-facing changes are recorded here.
 
-## Unreleased
+## 2.6.0
+
+- **Compact** is the new default for the left and right edges. The first two selected readings stay visible in monochrome. A running Focus clock can take the last visible slot.
+- **Hover for readings, click for the card.** Rest on the tab for a moment to see the full set of rings. Click to open, then click again, click outside or press Escape to dismiss. A session waiting for input leaves an amber mark.
+- In **Settings → Where Hotch lives**, choose **Minimal** for a slim handle or **Detailed** for the previous always-visible rings and hover-to-open behaviour. The bottom bar keeps its existing controls.
+- The side tab and floating card use native Liquid Glass on macOS 26 and later, with a material fallback on older versions and an opaque surface for Reduce Transparency.
+- Home groups Mac readings in one row. Click any reading for details. Clipboard previews on Home and Desk stay hidden until you choose **Show clipboard**.
+- Experimental Linux builds bring the four-tab layout to GNOME.
 
 - macOS: an available update is a violet Update button beside Settings in the card's footer, where it is seen at a glance, and the footer keeps its status line.
 

@@ -208,7 +208,7 @@ enum CardMotionCheck {
         check("the window fits the settled card", abs(last.window.height - expected) < 1.5,
               "window \(last.window.height), card \(expected)")
         check("settles within the section motion of the last click", reached - lastClick < 0.4,
-              "\(Int((reached - lastClick) * 1000))ms")
+              String(format: "%.0fms", (reached - lastClick) * 1000))
         check("never cut off by its window", cut.isEmpty,
               "\(cut.count) frames, first at \(Int((cut.first?.t ?? 0) * 1000))ms")
         check("stays on its anchor", drift < 1.5, "moved \(drift)pt")
@@ -257,7 +257,7 @@ enum CardMotionCheck {
             print(String(format: "  %@: %.0f\u{2192}%.0f, drawn in %.0fms", name, before.height, last.height,
                          arrived * 1000))
             check("\(name): changes the height", abs(last.height - before.height) > 4)
-            check("\(name): without the switch's easing", arrived < 0.06, "\(Int(arrived * 1000))ms")
+            check("\(name): without the switch's easing", arrived < 0.06, String(format: "%.0fms", arrived * 1000))
             check("\(name): settles at the card's own height", abs(last.height - expected) < 1.5)
             check("\(name): the window fits the settled card", abs(last.window.height - expected) < 1.5,
                   "window \(last.window.height), card \(expected)")
@@ -307,6 +307,37 @@ enum CardMotionCheck {
                                      watchClicks: { handler in script.click = handler; return nil })
         deps.pages.select(.home)
         rail.start()
+        let prefs = HotchPrefs.shared
+        check("side tab defaults to Compact", prefs.railStyle == .compact)
+        for style in [HotchPrefs.RailStyle.compact, .minimal] {
+            prefs.railStyle = style
+            _ = spin(card, for: 0.15)
+            let rest = rail.restingFrame
+            let expected = style == .compact ? RailGeometry.compactSize : RailGeometry.handleSize
+            check("\(style): window fits only the resting tab", rest.size == expected && rail.panel.frame.size == expected)
+            script.point = CGPoint(x: rest.midX, y: rest.midY)
+            _ = spin(card, for: 0.20)
+            check("\(style): a passing pointer leaves the tab alone", rail.state.phase == .collapsed)
+            _ = spin(card, for: 0.6)
+            check("\(style): dwell reveals readings without opening the card",
+                  rail.state.phase == .peeking && !card.isShown && rail.panel.frame.size == RailController.columnSize)
+            script.point = CGPoint(x: rest.minX - 500, y: rest.midY)
+            _ = spin(card, for: 0.5)
+            check("\(style): leaving restores the resting window",
+                  rail.state.phase == .collapsed && rail.panel.frame.size == expected)
+            script.point = CGPoint(x: rest.maxX - 2, y: rest.midY)
+            _ = spin(card, for: 0.5)
+            rail.tapped()
+            _ = spin(card, for: 0.3)
+            check("\(style): click opens and pins", card.isShown && card.pinned)
+            rail.tapped()
+            _ = spin(card, for: 0.55)
+            check("\(style): second click stays closed", !card.isShown && rail.state.phase == .collapsed)
+            script.point = CGPoint(x: rest.minX - 500, y: rest.midY)
+            _ = spin(card, for: 0.15)
+        }
+        prefs.railStyle = .detailed
+        _ = spin(card, for: 0.15)
         let tab = rail.restingFrame
         let face = CGPoint(x: tab.midX, y: tab.midY)
         let away = CGPoint(x: tab.minX - 600, y: tab.midY)
@@ -540,7 +571,7 @@ enum CardMotionCheck {
             check("\(name): height eases rather than snapping", biggest <= max(16, abs(delta) * 0.4),
                   "one frame moved \(Int(biggest)) of \(Int(abs(delta)))pt")
             check("\(name): eases within the section motion", reached > 0.06 && reached < 0.4,
-                  "reached the new height at \(Int(reached * 1000))ms")
+                  String(format: "reached the new height at %.0fms", reached * 1000))
         }
     }
 

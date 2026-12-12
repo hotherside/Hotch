@@ -22,6 +22,10 @@ enum RailGeometryCheck {
         let claude = RailSlotPolicy.Target.provider("claude")
         let codex = RailSlotPolicy.Target.provider("codex")
         let chosen: [RailSlotPolicy.Target] = [claude, codex, .sessions, .memory]
+        check("compact preserves reading order", RailSlotPolicy.compact(chosen) == [claude, codex])
+        check("compact retains a single reading", RailSlotPolicy.compact([.memory]) == [.memory])
+        check("compact gives a running timer the last visible slot",
+              RailSlotPolicy.compact([claude, codex, .sessions, .focus]) == [claude, .focus])
         var policy = RailSlotPolicy()
         check("before any choice the tab shows Claude, Sessions and Memory",
               policy.targets == [claude, .sessions, .memory])
@@ -56,6 +60,8 @@ enum RailGeometryCheck {
         defer { RailGeometry.count = saved }
         for count in 1...RailGeometry.maxCount {
             RailGeometry.count = count
+            check("compact matches one or two visible slots",
+                  RailGeometry.compactSize == CGSize(width: 34, height: count == 1 ? 76 : 120))
             check("\(count) readouts: the side footprint keeps equal room around them",
                   RailGeometry.height == RailGeometry.endInset * 2 + CGFloat(count) * RailGeometry.slot)
             for bottom in [false, true] {

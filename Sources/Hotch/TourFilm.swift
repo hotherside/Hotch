@@ -28,6 +28,7 @@ enum TourFilm {
     /// What one take does, in seconds from its start.
     private enum Step {
         case glide(to: () -> CGPoint, over: TimeInterval)
+        case toggle
         case click(PanelPage)
         case alert
         case still(String)
@@ -180,6 +181,7 @@ enum TourFilm {
 
         let script: [(TimeInterval, Step)] = [
             (0.6, .glide(to: { face }, over: 0.6)),
+            (1.9, .toggle),
             (2.3, .glide(to: { symbol(.ai) }, over: 0.55)),
             (3.0, .click(.ai)),
             (4.6, .still(dark ? "tour-ai-dark" : "tour-ai-light")),
@@ -189,7 +191,9 @@ enum TourFilm {
             (8.2, .click(.desk)),
             (9.8, .glide(to: { symbol(.home) }, over: 0.45)),
             (10.4, .click(.home)),
-            (11.9, .glide(to: { rest }, over: 0.6)),
+            (11.25, .glide(to: { face }, over: 0.5)),
+            (11.9, .toggle),
+            (12.1, .glide(to: { rest }, over: 0.6)),
             (13.4, .alert),
         ]
         let length: TimeInterval = 16.6
@@ -206,6 +210,9 @@ enum TourFilm {
                 switch script[next].1 {
                 case .glide(let to, let over):
                     glide = (pointer.point, to(), t, over)
+                case .toggle:
+                    pointer.pressedUntil = t + 0.12
+                    rail.tapped()
                 case .click(let page):
                     pointer.pressedUntil = t + 0.12
                     pages.select(page)
