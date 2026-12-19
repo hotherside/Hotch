@@ -31,8 +31,7 @@ enum AnchorMotion {
     static var morph: Animation { HMotion.reduceMotion ? .linear(duration: 0.01) : .spring(duration: 0.32, bounce: 0.12) }
     static var settle: TimeInterval { HMotion.reduceMotion ? 0.01 : 0.34 }
     static let dwell: TimeInterval = 0.22
-    /// Resting on the tab's face, rather than pushing against the screen
-    /// edge, waits a little longer: the tab now covers a scroll bar's width.
+    /// The Minimal handle keeps a short delay over its face.
     static let tabDwell: TimeInterval = 0.24
     static let leave: TimeInterval = 0.3
     static var glide: TimeInterval { HMotion.reduceMotion ? 0.01 : 0.28 }
@@ -413,7 +412,8 @@ final class RailState: ObservableObject {
     enum Phase: Equatable { case collapsed, expanded, alert }
     @Published var style: HotchPrefs.RailStyle = .detailed
     @Published var finish: HotchPrefs.RailFinish = .liquidGlass
-    @Published var magnifiesDials = false
+    @Published var magnificationLevel = 0
+    var magnifiesDials: Bool { magnificationLevel > 0 }
     /// Fractional slot under the pointer, independent of the card's phase.
     @Published var dialPosition: CGFloat?
     var size: CGSize { RailController.size(side: side, style: style) }
@@ -492,7 +492,7 @@ final class RailController {
     private var host: FirstMouseHostingView<RailView>!
     private var shadow: ShadowFollower!
     private var timer: Timer?
-    private var insideSince: Date?
+    private var cardHover: (dial: Int?, start: TimeInterval)?
     private var outsideSince: Date?
     /// Where the pointer holds the shape, as a share of its size, so the
     /// shape can turn to face another edge without leaving the pointer.
@@ -570,8 +570,8 @@ final class RailController {
     }
 
     private func refreshReadouts() {
-        if state.magnifiesDials != prefs.enlargeOnHover {
-            state.magnifiesDials = prefs.enlargeOnHover
+        if state.magnificationLevel != prefs.dialMagnification {
+            state.magnificationLevel = prefs.dialMagnification
             if !state.magnifiesDials { state.dialPosition = nil }
         }
         if state.finish != prefs.railFinish {
@@ -583,10 +583,14 @@ final class RailController {
         }
         slotPolicy.update(chosen: chosenReadouts, focusClock: prefs.railFocusClock,
                           focusActive: card.deps.focus.isRunning, expanded: state.phase == .expanded)
-        if state.readouts != slotPolicy.targets { state.readouts = slotPolicy.targets }
+        if state.readouts != slotPolicy.targets {
+            cardHover = nil
+            state.readouts = slotPolicy.targets
+        }
         // One slot per readout: a new count changes the tab's length, so the
         // windows are resized in place, keeping its spot on the edge.
         guard RailGeometry.count != state.readouts.count || state.style != prefs.railStyle else { return }
+        cardHover = nil
         state.style = prefs.railStyle
         RailGeometry.count = state.readouts.count
         guard dragStart == nil, !landing else { return }
@@ -677,6 +681,7 @@ final class RailController {
         panel.orderOut(nil)
         state.dialPosition = nil
         state.hovering = false
+        cardHover = nil
         holdUntilExit = false
         card.deps.system.setDemand(.idle, for: "rail")
     }
@@ -708,7 +713,7 @@ final class RailController {
     // MARK: Phases
 
     private func set(_ phase: RailState.Phase) {
-        insideSince = nil
+        cardHover = nil
         outsideSince = nil
         state.phase = phase
         if phase != .expanded { state.dialPosition = nil }
@@ -736,8 +741,6 @@ final class RailController {
     }
 
     func expand(pinned: Bool = false) {
-        insideSince = nil
-        outsideSince = nil
         set(.expanded)
         let side = state.side
         card.pinned = pinned
@@ -798,15 +801,19 @@ final class RailController {
 
     // MARK: Pointer
 
-    private func trackDials(at point: CGPoint) {
-        var position: CGFloat?
-        if state.magnifiesDials, !state.isMinimal, !holdUntilExit,
-           state.phase == .expanded || (state.phase == .collapsed && state.hovering),
-           !HMotion.reduceMotion {
-            position = RailGeometry.dialPosition(at: point, in: panel.frame, bottom: state.side == .bottom,
-                                                 count: state.readouts.count)
+    /// Animate continuously, but restart the card timer only when the
+    /// pointer crosses into another fixed slot, even with magnification off.
+    @discardableResult
+    private func trackDials(at point: CGPoint) -> Int? {
+        var slot: CGFloat?
+        if !state.isMinimal, !holdUntilExit, state.phase == .expanded || state.hovering {
+            slot = RailGeometry.dialPosition(at: point, in: panel.frame, bottom: state.side == .bottom,
+                                             count: state.readouts.count)
         }
+        let magnify = state.magnifiesDials && state.phase != .alert && !HMotion.reduceMotion
+        let position = magnify ? slot : nil
         if position != state.dialPosition { state.dialPosition = position }
+        return slot.map { Int($0.rounded()) }
     }
 
     private func tick() {
@@ -815,15 +822,24 @@ final class RailController {
         let now = Date()
         switch state.phase {
         case .collapsed, .alert:
+            // Settings previews one reading without synthesising a hover
+            // or starting the card timer. A slider drag holds a mouse button.
+            if prefs.previewingMagnification, !state.isMinimal, state.phase == .collapsed {
+                cardHover = nil
+                setHovering(false)
+                let show = state.magnifiesDials && !HMotion.reduceMotion && !state.readouts.isEmpty
+                let preview: CGFloat? = show ? CGFloat((state.readouts.count - 1) / 2) : nil
+                if state.dialPosition != preview { state.dialPosition = preview }
+                return
+            }
             // A held button means a grab, not a hover: leave the tab as it is
             // so the drag picks up what was pressed.
             if pointer.buttons() != 0 {
-                insideSince = nil
+                cardHover = nil
                 return
             }
-            // Pushing the pointer against the screen edge beside the tab is
-            // the quick gesture (the edge is an infinitely deep target);
-            // resting on the tab's face opens it a beat later.
+            // Include the physical screen edge beside the tab. Only the
+            // Minimal handle keeps its faster edge gesture.
             let tab = restingFrame
             let edge: CGRect
             switch state.side {
@@ -842,19 +858,20 @@ final class RailController {
             let edgeHit = onEdge && (!state.isMinimal || tab.contains(point))
             let over = (edgeHit || onFace) && !onAlert
             setHovering(over)
-            trackDials(at: point)
-            if holdUntilExit {
-                if !over { holdUntilExit = false }
-                insideSince = nil
-            } else if over {
-                if let since = insideSince {
-                    let dwell = onEdge ? AnchorMotion.dwell : AnchorMotion.tabDwell
-                    if now.timeIntervalSince(since) >= dwell { expand() }
-                } else {
-                    insideSince = now
-                }
+            let dial = trackDials(at: point)
+            if !over { holdUntilExit = false }
+            let delay = state.isMinimal
+                ? (onEdge ? AnchorMotion.dwell : AnchorMotion.tabDwell)
+                : prefs.cardHoverDelay
+            guard over, !holdUntilExit, let delay else {
+                cardHover = nil
+                return
+            }
+            let time = ProcessInfo.processInfo.systemUptime
+            if let hover = cardHover, hover.dial == dial {
+                if time - hover.start >= delay { expand() }
             } else {
-                insideSince = nil
+                cardHover = (dial, time)
             }
         case .expanded:
             setHovering(false)
@@ -943,6 +960,7 @@ final class RailController {
     /// on it or the card was opened from the keyboard; otherwise it folds.
     private func land(reopen: Bool, pinned: Bool) {
         landing = true
+        cardHover = nil
         state.dialPosition = nil
         let phase: RailState.Phase = reopen ? .expanded : .collapsed
         state.phase = phase
@@ -1227,7 +1245,8 @@ struct RailView: View {
 
     private var dialReadouts: some View {
         ForEach(Array(state.readouts.enumerated()), id: \.element) { index, target in
-            let lens = RailDialHover(index: index, position: state.dialPosition, bottom: bottom)
+            let lens = RailDialHover(index: index, position: state.dialPosition, bottom: bottom,
+                                     level: state.magnificationLevel)
             // Apply only drawing transforms. The button, glass, window, card
             // attachment and hover bridge never resize or move with the lens.
             sectionVisual(target)

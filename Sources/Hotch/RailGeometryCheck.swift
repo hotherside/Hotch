@@ -83,9 +83,15 @@ enum RailGeometryCheck {
             })
             check("\(label): empty padding and adjacent windows don't magnify",
                   position(frame.origin) == nil && position(CGPoint(x: frame.maxX + 1, y: frame.midY)) == nil)
-            func lens(_ i: Int, _ position: CGFloat?) -> RailDialHover {
-                RailDialHover(index: i, position: position, bottom: dock)
+            func lens(_ i: Int, _ position: CGFloat?, level: Int = RailDialHover.levels.upperBound) -> RailDialHover {
+                RailDialHover(index: i, position: position, bottom: dock, level: level)
             }
+            let levels = RailDialHover.levels.map { lens(0, 0, level: $0).scale }
+            check("\(label): Off leaves every dial in place", lens(1, 0, level: 0) == lens(1, nil) && levels.first == 1)
+            check("\(label): slider grows steadily and retains the previous scale",
+                  zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 } &&
+                  levels[RailDialHover.standardLevel] == (dock ? 1.09 : 1.16))
+            check("\(label): largest setting fits the fixed tab", levels.last == (dock ? 1.11 : 1.20))
             check("\(label): exits return to identity", lens(0, nil).scale == 1 && lens(0, nil).offset == .zero)
             check("\(label): centred dial leads with a gentle falloff",
                   lens(0, 0).scale > lens(1, 0).scale && lens(1, 0).scale > 1 && lens(2, 0).scale == 1)
