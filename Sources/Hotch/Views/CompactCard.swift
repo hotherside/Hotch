@@ -9,10 +9,10 @@ import SwiftUI
 /// Height is whatever the section needs, capped so a busy list scrolls.
 enum CardMetrics {
     static let width: CGFloat = 360
-    static let inset: CGFloat = 10
+    static let inset: CGFloat = 14
     static var column: CGFloat { width - inset * 2 }
     static let maxSectionHeight: CGFloat = 430
-    static let radius: CGFloat = 18
+    static let radius: CGFloat = 21
     static let headerHeight: CGFloat = 44
     /// Header, footer, their gaps, and the card’s outer vertical padding.
     static let chromeHeight: CGFloat = headerHeight + 6 + 24 + 6 + 8 + 4
@@ -30,7 +30,6 @@ enum CT {
     static let body: CGFloat = 12
     static let title: CGFloat = 13
     static let value: CGFloat = 17
-    static let smallValue: CGFloat = 14.5
 }
 
 struct CompactCard: View {
@@ -44,9 +43,9 @@ struct CompactCard: View {
     @ObservedObject private var updates = AppUpdater.shared
     let now: Date
     var history: UsageHistoryStore = .shared
-    /// Expanded cards keep all six destinations inside the content surface.
+    /// Expanded cards keep all four destinations inside the content surface.
     var showsTabs: Bool = true
-    /// The popover adds refresh and quit to the footer.
+    /// The popover also keeps refresh and quit available on every tab.
     var showsAppButtons: Bool = false
     var scrollable: Bool = true
     var onRefresh: () -> Void = {}
@@ -62,6 +61,7 @@ struct CompactCard: View {
 
     private var nav: SectionNav {
         SectionNav(go: { pages.select($0) },
+                   inspectUsage: { pages.inspectUsage($0, windowLabel: $1) },
                    openDetail: { kind in
                        withAnimation(HMotion.detail) {
                            if pages.page != .mac { pages.page = .mac }
@@ -84,6 +84,7 @@ struct CompactCard: View {
             footer
                 .frame(height: 24)
                 .padding(.top, 6)
+                .overlay(alignment: .top) { CardRule() }
         }
         .padding(.horizontal, CardMetrics.inset)
         .padding(.top, 8)
@@ -95,6 +96,19 @@ struct CompactCard: View {
 
     // MARK: Header
 
+    /// Resolve from the live store so a disabled provider falls back to the
+    /// account list and a refresh never leaves a frozen copy on screen.
+    private var inspected: ProviderUsage? {
+        guard pages.page == .ai, !pages.backpackCard, let detail = pages.usageDetail else { return nil }
+        return store.usages.first { $0.providerID == detail.providerID }
+    }
+
+    private var pageTitle: String {
+        if pages.backpackCard { return "Backpack" }
+        if let inspected { return inspected.displayName }
+        return pages.page == .ai ? "AI usage" : pages.page.title
+    }
+
     /// The page's name and one line about it on the left, the four tabs as
     /// symbols on the right: one row where a labelled tab bar and a title
     /// would have taken two.
@@ -102,20 +116,36 @@ struct CompactCard: View {
         Group {
             if showsTabs {
                 HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(pages.backpackCard ? "Backpack" : pages.page.title)
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(HP.text)
+                    if let detail = pages.usageDetail, inspected != nil {
+                        Button { pages.select(detail.origin) } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(width: 25, height: 30)
+                                .foregroundStyle(HP.text)
+                        }
+                        .buttonStyle(RowButtonStyle())
+                        .help("Back to \(detail.origin.title)")
+                        .accessibilityLabel("Back to \(detail.origin.title)")
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            if let inspected {
+                                let brand = ProviderIdentity.identity(for: inspected.providerID)
+                                BrandMark(kind: brand.mark, size: 16, tint: brand.accent)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(pageTitle)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(HP.text)
+                        }
                         Text(headerCaption.text)
                             .font(.system(size: CT.caption))
+                            .padding(.leading, inspected == nil ? 0 : 22)
                             .foregroundStyle(headerCaption.alert ? HP.amber : HP.text3)
                     }
                     .lineLimit(1)
-                    // The words change with the page, in the same frame,
-                    // rather than dissolving after it has already gone.
                     .contentTransition(.identity)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 4)
                     .accessibilityElement(children: .combine)
                     HotchTabBar(selection: Binding(get: { pages.page }, set: { pages.select($0) }),
                                 dimSelection: pages.backpackCard,
@@ -132,6 +162,11 @@ struct CompactCard: View {
 
     private var headerCaption: (text: String, alert: Bool) {
         if pages.backpackCard { return ("Keep agents working with the lid closed", false) }
+        if let inspected {
+            let current = !inspected.needsSetup && !inspected.isStale(now: now)
+            let detail = current && !inspected.windows.isEmpty ? inspected.detail : nil
+            return (inspected.plan ?? detail ?? (inspected.balance == nil ? "Plan usage" : "Balance"), false)
+        }
         switch pages.page {
         case .home:
             return (now.formatted(.dateTime.weekday(.wide).day().month(.wide)), false)
@@ -151,7 +186,8 @@ struct CompactCard: View {
     // MARK: Sections
 
     private var sectionIdentity: String {
-        pages.backpackCard ? "backpack" : "\(pages.page.rawValue)-\(pages.macDetail?.rawValue ?? "")"
+        if let inspected { return "usage-\(inspected.providerID)" }
+        return pages.backpackCard ? "backpack" : "\(pages.page.rawValue)-\(pages.macDetail?.rawValue ?? "")"
     }
 
     private var section: some View {
@@ -172,10 +208,11 @@ struct CompactCard: View {
                 switch pages.page {
                 case .home:
                     CompactHome(store: store, sessionStore: sessionStore, system: system, focus: focus,
-                                clipboard: clipboard, history: history, now: now, nav: nav)
+                                clipboard: clipboard, now: now, nav: nav)
                 case .ai:
                     CompactAITab(store: store, sessions: sessionStore.sessions, history: history,
-                                 now: now, nav: nav)
+                                 now: now, nav: nav, inspected: inspected,
+                                 windowLabel: pages.usageDetail?.windowLabel)
                 case .mac:
                     if let detail = pages.macDetail {
                         MacDetailView(system: system, kind: detail, layout: layout, nav: nav)
@@ -211,8 +248,9 @@ struct CompactCard: View {
                 UpdateButton(offer: offer) { updates.checkForUpdates() }
                     .padding(.horizontal, 2)
             }
-            if showsAppButtons {
+            if showsAppButtons || (!pages.backpackCard && (pages.page == .home || pages.page == .ai)) {
                 button("arrow.clockwise", help: "Refresh now", action: onRefresh)
+                    .disabled(store.isRefreshing)
             }
             button("gearshape", help: "Settings", action: onOpenSettings)
             if showsAppButtons {
@@ -227,7 +265,7 @@ struct CompactCard: View {
         case .home, .ai:
             if store.isRefreshing { return "Checking usage…" }
             return Fmt.ago(store.lastRefresh, now: now).map { "Checked \($0)" } ?? "No usage check yet"
-        case .mac: return "Click a tile for detail"
+        case .mac: return "Click a chart for details"
         case .desk: return clipboard.enabled ? "Clipboard history stays in memory" : "Clipboard history is off"
         }
     }
@@ -256,43 +294,46 @@ struct CompactMac: View {
     @State private var demandClient = "compact-mac-\(UUID().uuidString)"
 
     var body: some View {
-        VStack(spacing: 6) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 if let snap = system.latest {
-                    big(.cpu, "CPU", "\(SysFmt.percent(snap.cpu.total))", "%", HP.cpu, SysFmt.temp(snap.thermal.cpuTempC)) {
+                    big(.cpu, "CPU", "\(SysFmt.percent(snap.cpu.total))", "%", SysFmt.temp(snap.thermal.cpuTempC)) {
                         Sparkline(values: system.cpuHistory, maxValue: 100, color: HP.cpu, lineWidth: 1.3,
                                   secondary: system.systemCPUHistory)
                     }
-                    big(.gpu, "GPU", snap.gpu.map { SysFmt.percent($0.utilization) } ?? "—", "%", HP.gpu,
+                    big(.gpu, "GPU", snap.gpu.map { SysFmt.percent($0.utilization) } ?? "—", "%",
                         SysFmt.temp(snap.thermal.gpuTempC)) {
                         Sparkline(values: system.gpuHistory, maxValue: 100, color: HP.gpu, lineWidth: 1.3)
                     }
-                    big(.memory, "Memory", SysFmt.gigabytes(snap.memory.usedBytes), "GB", HP.memory, nil) {
+                    big(.memory, "Memory", SysFmt.gigabytes(snap.memory.usedBytes), "GB", nil) {
+                        let pressure = snap.memory.pressure == .normal ? "normal" : (snap.memory.pressure == .warning ? "raised" : "high")
                         VStack(spacing: 4) {
                             MemoryBar(memory: snap.memory, height: 5)
                             HStack(spacing: 4) {
                                 Circle().fill(HP.pressure(snap.memory.pressure)).frame(width: 5, height: 5)
-                                Text(snap.memory.pressure == .normal ? "normal" : (snap.memory.pressure == .warning ? "raised" : "high"))
-                                Spacer(minLength: 2)
                                 if snap.memory.swapUsedBytes > 0 {
-                                    Text("swap \(SysFmt.bytes(snap.memory.swapUsedBytes))").lineLimit(1)
-                                        .minimumScaleFactor(0.75)
+                                    Text("\(SysFmt.bytes(snap.memory.swapUsedBytes)) swap")
+                                        .lineLimit(1).minimumScaleFactor(0.9)
+                                } else {
+                                    Text(pressure)
                                 }
+                                Spacer(minLength: 0)
                             }
+                            .help("Memory pressure is \(pressure)")
+                            .accessibilityLabel("Memory pressure is \(pressure), \(SysFmt.bytes(snap.memory.swapUsedBytes)) swap")
                             .font(.system(size: 11)).foregroundStyle(HP.text3)
                         }
                     }
-                    big(.network, "Net", SysFmt.rateShort(snap.network.downBytesPerSecond), "↓", HP.down,
+                    big(.network, "Net", SysFmt.rateShort(snap.network.downBytesPerSecond), "↓",
                         "↑ \(SysFmt.rateShort(snap.network.upBytesPerSecond))") {
                         MirrorSparkline(above: system.downHistory, below: system.upHistory,
                                         aboveColor: HP.down, belowColor: HP.up, lineWidth: 1.1)
                     }
-                    big(.disk, "Disk", "\(Int((Double(snap.disk.freeBytes) / 1_073_741_824).rounded()))", "GB free", HP.disk, nil) {
+                    big(.disk, "Disk", "\(Int((Double(snap.disk.freeBytes) / 1_073_741_824).rounded()))", "GB free", nil) {
                         MirrorSparkline(above: system.readHistory, below: system.writeHistory,
                                         aboveColor: HP.disk, belowColor: HP.text2, lineWidth: 1.1)
                     }
-                    big(.power, "Power", snap.power?.systemWatts.map { String(format: "%.1f", $0) } ?? "—", "W", HP.power,
-                        snap.thermal.fans.isEmpty ? nil : ((snap.thermal.fans.map(\.rpm).max() ?? 0) < 100 ? "fans off" : "fans on")) {
+                    big(.power, "Power", snap.power?.systemWatts.map { String(format: "%.1f", $0) } ?? "—", "W", nil) {
                         Sparkline(values: system.powerHistory, color: HP.power, lineWidth: 1.3)
                     }
                 } else {
@@ -301,60 +342,59 @@ struct CompactMac: View {
                     }
                 }
             }
+            CardRule()
             HStack(spacing: 10) {
-                Kicker(text: "Busiest")
-                if system.topByCPU.isEmpty { Text("measuring…").foregroundStyle(HP.text3) }
+                Text("Busiest").font(.system(size: CT.body, weight: .medium)).foregroundStyle(HP.text2)
+                if system.topByCPU.isEmpty { Text("Measuring…").foregroundStyle(HP.text3) }
                 ForEach(system.topByCPU.prefix(2)) { p in
-                    HStack(spacing: 3) {
-                        Text(p.name).foregroundStyle(HP.text).lineLimit(1)
-                        Text("\(Int(p.cpuPercent.rounded()))%").foregroundStyle(HP.text2)
+                    HStack(spacing: 4) {
+                        Text(p.name).foregroundStyle(HP.text).lineLimit(1).help(p.name)
+                        Text("\(Int(p.cpuPercent.rounded()))%").foregroundStyle(HP.text2).fixedSize()
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .tile(radius: 10)
+            .font(.system(size: CT.body))
+            .frame(height: 20)
+            .padding(.horizontal, 2)
             if let snap = system.latest {
+                CardRule()
                 ThermalsTile(thermal: snap.thermal)
             }
         }
+        .padding(.bottom, 8)
         .onAppear { system.setDemand(.processes, for: demandClient) }
         .onDisappear { system.setDemand(.idle, for: demandClient) }
     }
 
     private func big<C: View>(_ kind: SystemDetailKind, _ label: String, _ value: String, _ unit: String,
-                              _ color: Color, _ trailing: String?, @ViewBuilder chart: () -> C) -> some View {
+                              _ trailing: String?, @ViewBuilder chart: () -> C) -> some View {
         Button { nav.openDetail(kind) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 3) {
-                    Kicker(text: label)
+                    Text(label).font(.system(size: CT.body, weight: .medium)).foregroundStyle(HP.text2)
                     Spacer(minLength: 2)
                     if let trailing { Text(trailing).font(.system(size: 11)).foregroundStyle(HP.text3).lineLimit(1) }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    Text(value).font(.system(size: CT.smallValue, weight: .bold, design: .rounded))
-                        .monospacedDigit().foregroundStyle(color)
+                    Text(value).font(.system(size: CT.value, weight: .semibold))
+                        .monospacedDigit().foregroundStyle(HP.text)
                         .contentTransition(.numericText()).animation(HMotion.tick, value: value)
-                    Text(unit).font(.system(size: 11, weight: .semibold)).foregroundStyle(HP.text2)
+                    Text(unit).font(.system(size: 11, weight: .medium)).foregroundStyle(HP.text2)
                 }
-                .lineLimit(1)
+                .lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 2)
                 chart().frame(height: 24)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .frame(height: 80)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 6)
+            .frame(height: 78)
         }
-        .buttonStyle(TileButtonStyle(radius: 10))
+        .buttonStyle(RowButtonStyle())
     }
 }
 
-/// Every part the sensors cover as a coloured pill: green while it is fine,
-/// amber once it runs warm, red when it is hot, each by its own limits (a
-/// battery is hot far sooner than a core). The header sums it up in one
-/// pill and says what the fans are doing.
+/// Neutral readings leave amber and red for parts over their own limits.
 struct ThermalsTile: View {
     let thermal: ThermalReading
 
@@ -379,7 +419,7 @@ struct ThermalsTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Kicker(text: "Temperatures")
+                Text("Temperatures").font(.system(size: CT.title, weight: .semibold)).foregroundStyle(HP.text)
                 Spacer(minLength: 4)
                 if let fans { Text(fans).font(.system(size: 11)).foregroundStyle(HP.text3) }
                 if !thermal.components.isEmpty { summary }
@@ -389,14 +429,13 @@ struct ThermalsTile: View {
                     .font(.system(size: 12))
                     .foregroundStyle(HP.text3)
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible())], spacing: 5) {
-                    ForEach(thermal.components) { pill($0) }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 26), GridItem(.flexible())], spacing: 4) {
+                    ForEach(thermal.components) { reading($0) }
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .tile(radius: 10)
+        .padding(.horizontal, 2)
+        .padding(.top, 3)
     }
 
     /// "All normal", or the hottest part by name: "Warm · GPU", "Hot · SSD".
@@ -422,31 +461,27 @@ struct ThermalsTile: View {
         }
         .font(.system(size: 11, weight: .semibold))
         .foregroundStyle(shown.color)
-        .padding(.horizontal, 7)
         .frame(height: 17)
-        .background(Capsule().fill(shown.color.opacity(0.14)))
     }
 
-    private func pill(_ c: ComponentTemp) -> some View {
-        let color = level(c).color
+    private func reading(_ c: ComponentTemp) -> some View {
+        let status = level(c)
         return HStack(spacing: 5) {
             Image(systemName: c.symbol)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(color)
-                .frame(width: 12)
+                .foregroundStyle(status == .ok ? HP.text3 : status.color)
+                .frame(width: 14)
             Text(c.name)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(HP.text)
                 .lineLimit(1)
             Spacer(minLength: 4)
             Text("\(Int(c.tempC.rounded()))°")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .font(.system(size: CT.body, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(color)
+                .foregroundStyle(status == .ok ? HP.text2 : status.color)
         }
-        .padding(.horizontal, 8)
         .frame(height: 21)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color.opacity(0.13)))
         .help("\(c.name): \(String(format: "%.1f", c.tempC))°C · warm from \(Int(c.warmAt))°, hot from \(Int(c.hotAt))°")
     }
 

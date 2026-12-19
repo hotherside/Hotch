@@ -67,8 +67,8 @@ private struct FocusPalette {
     var secondary: Color { panel ? NotchTheme.captionText : PopoverTheme.secondaryText }
     var fill: Color { panel ? .white.opacity(0.09) : PopoverTheme.selection.opacity(0.65) }
     var border: Color { panel ? .white.opacity(0.18) : .primary.opacity(0.15) }
-    var selected: Color { panel ? .white.opacity(0.22) : .accentColor.opacity(0.16) }
-    var selectedBorder: Color { panel ? .white.opacity(0.6) : .accentColor.opacity(0.7) }
+    var selected: Color { panel ? .white.opacity(0.22) : HP.pill }
+    var selectedBorder: Color { panel ? .white.opacity(0.6) : HP.text3 }
 }
 
 /// Native text fields get matching stand-ins in snapshot mode, where
@@ -219,13 +219,13 @@ private struct FocusAction: View {
                 .font(.system(size: palette.panel ? 11 : 12, weight: .semibold))
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(prominent && !disabled
-                    ? (palette.panel ? Color.black : Color.white) : palette.primary)
+                    ? (palette.panel ? Color.black : Dynamic.color(dark: .black, light: .white)) : palette.primary)
                 .padding(.horizontal, palette.panel ? 9 : 13)
                 .frame(maxWidth: expands ? .infinity : nil)
                 .frame(height: palette.panel ? 25 : 34)
                 .background(RoundedRectangle(cornerRadius: 7)
                     .fill(prominent && !disabled
-                        ? (palette.panel ? Color.white : Color.accentColor) : palette.fill))
+                        ? (palette.panel ? Color.white : HP.text) : palette.fill))
                 .overlay(RoundedRectangle(cornerRadius: 7)
                     .strokeBorder(prominent && !disabled ? .clear : palette.border, lineWidth: 0.75))
                 .contentShape(Rectangle())
@@ -434,7 +434,7 @@ struct PopoverFocusSection: View {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         Capsule().fill(PopoverTheme.track)
-                        Capsule().fill(Color.accentColor)
+                        Capsule().fill(HotchGlyph.signal)
                             .frame(width: geometry.size.width * progress)
                     }
                 }

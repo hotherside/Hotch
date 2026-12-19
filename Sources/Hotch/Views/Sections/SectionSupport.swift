@@ -4,6 +4,7 @@ import SwiftUI
 /// views drive the notch panel and the popover, each with its own page state.
 struct SectionNav {
     var go: (PanelPage) -> Void = { _ in }
+    var inspectUsage: (String, String?) -> Void = { _, _ in }
     var openDetail: (SystemDetailKind?) -> Void = { _ in }
     var openSettings: () -> Void = {}
     var signInClaude: () -> Void = {}

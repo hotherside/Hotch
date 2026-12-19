@@ -18,11 +18,15 @@ import UniformTypeIdentifiers
 /// Writes `hotch-tour.mp4` (1520 x 1200, 30 fps: a dark take, then a light
 /// one) and `hotch-tour.gif` (the dark take, 960 px wide, 15 fps), plus a
 /// PNG still of each take with the AI tab open.
+/// `--render-placements <directory>` instead films a short hover and alert
+/// at each edge, using one, two and four readings respectively.
 @MainActor
 enum TourFilm {
     private final class Pointer {
         var point = CGPoint(x: -10_000, y: -10_000)
         var pressedUntil: TimeInterval = -1
+        var placement: HotchPrefs.EdgeSide?
+        var dock: CGRect?
     }
 
     /// What one take does, in seconds from its start.
@@ -30,6 +34,7 @@ enum TourFilm {
         case glide(to: () -> CGPoint, over: TimeInterval)
         case toggle
         case click(PanelPage)
+        case inspectClaude
         case alert
         case still(String)
     }
@@ -43,7 +48,7 @@ enum TourFilm {
     private static let fps: Int32 = 30
     private static let gifEvery = 2
 
-    static func runAndExit(directory: String) -> Never {
+    static func runAndExit(directory: String, placements: Bool = false) -> Never {
         NotchPanel.unseen = true
         SnapshotRendering.everywhere = true
         Haptics.muted = true
@@ -53,7 +58,7 @@ enum TourFilm {
         let history = UsageHistoryStore(persists: false)
         Snapshot.seedDemoHistory(into: history)
         UsageHistoryStore.sharedOverride = history
-        AppSettings.displayModeOverride = .used
+        if AppSettings.displayModeOverride == nil { AppSettings.displayModeOverride = .used }
         AppSettings.enabledProvidersOverride = ["claude", "codex"]
 
         let app = NSApplication.shared
@@ -62,9 +67,13 @@ enum TourFilm {
         app.finishLaunching()
 
         let prefs = HotchPrefs.shared
+        // The normal app delegate drives this clock. The tour has no delegate.
+        let deps = CardMotionCheck.demoDeps()
+        let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated { deps.focus.tick() }
+        }
         prefs.edgeSide = .right
         prefs.edgeOffset = 0.32
-        let deps = CardMotionCheck.demoDeps()
         let card = CardPanelController(deps: deps)
         let rail = RailController(card: card)
         let pointer = Pointer()
@@ -94,8 +103,9 @@ enum TourFilm {
 
         let url = URL(fileURLWithPath: directory)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        let movieURL = url.appendingPathComponent("hotch-tour.mp4")
-        let gifURL = url.appendingPathComponent("hotch-tour.gif")
+        let name = placements ? "hotch-placements" : "hotch-tour"
+        let movieURL = url.appendingPathComponent(name + ".mp4")
+        let gifURL = url.appendingPathComponent(name + ".gif")
         try? FileManager.default.removeItem(at: movieURL)
         try? FileManager.default.removeItem(at: gifURL)
 
@@ -135,14 +145,42 @@ enum TourFilm {
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
 
         var frameOffset: Int64 = 0
-        for dark in [true, false] {
+        let shots: [(Bool, HotchPrefs.EdgeSide)] = placements
+            ? [(true, .right), (false, .left), (true, .bottom)]
+            : [(true, .right), (false, .right)]
+        for (dark, side) in shots {
             app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             deps.pages.select(.home)
-            pointer.point = CGPoint(x: region.minX + 120, y: region.midY - 150)
+            var crop = region
+            if placements {
+                pointer.placement = side
+                prefs.railFinish = side == .right ? .black : side == .left ? .white : .liquidGlass
+                pointer.point = CGPoint(x: -10_000, y: -10_000)
+                prefs.railReadouts = side == .right ? [.claude] : side == .left
+                    ? [.claude, .codex] : [.claude, .codex, .sessions, .memory]
+                prefs.railFocusClock = side == .bottom
+                prefs.edgeOffset = 0.18
+                prefs.bottomOffset = 0.26
+                prefs.edgeSide = side
+                rail.refreshPlacement()
+                spin(0.7)
+                let tab = rail.restingFrame
+                if side == .bottom {
+                    crop.origin = CGPoint(x: tab.midX - 235, y: screen.frame.minY)
+                    pointer.dock = CGRect(x: tab.maxX + 12, y: tab.minY, width: crop.width, height: tab.height)
+                } else {
+                    crop.origin.x = side == .right ? tab.maxX - crop.width : tab.minX
+                    crop.origin.y = RailGeometry.cardAttachment(
+                        rail: tab, visible: screen.visibleFrame, side: side == .right ? .right : .left,
+                        maximumHeight: CardMetrics.maxHeight) + 56 - crop.height
+                }
+                print("filming \(side): \(rail.state.readouts), \(tab)")
+            }
+            pointer.point = CGPoint(x: side == .right ? crop.minX + 120 : crop.maxX - 120, y: crop.midY - 150)
             spin(0.8)
-            let frames = take(rail: rail, card: card, pages: deps.pages, pointer: pointer, region: region,
+            let frames = take(rail: rail, card: card, pages: deps.pages, pointer: pointer, region: crop,
                               dark: dark, adaptor: adaptor, input: input, frameOffset: frameOffset,
-                              gif: dark ? gif : nil, stills: url)
+                              gif: dark || placements ? gif : nil, stills: url)
             frameOffset += frames
             spin(0.6)
         }
@@ -152,6 +190,7 @@ enum TourFilm {
         writer.finishWriting { finished = true }
         while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         let gifDone = CGImageDestinationFinalize(gif)
+        timer.invalidate()
         rail.stop()
         UserDefaults.standard.removePersistentDomain(forName: suite)
         print(writer.status == .completed ? "wrote \(movieURL.path) (\(frameOffset) frames)" : "movie failed: \(String(describing: writer.error))")
@@ -167,36 +206,56 @@ enum TourFilm {
                              pointer: Pointer, region: CGRect, dark: Bool,
                              adaptor: AVAssetWriterInputPixelBufferAdaptor, input: AVAssetWriterInput,
                              frameOffset: Int64, gif: CGImageDestination?, stills: URL) -> Int64 {
+        let placement = pointer.placement
         let tab = rail.restingFrame
         let face = CGPoint(x: tab.midX, y: tab.midY)
         let rest = pointer.point
         // The four tab symbols, from the card's top right corner.
         func symbol(_ page: PanelPage) -> CGPoint {
-            let across: [CGFloat] = [223, 258.5, 294.5, 330]
+            let across: [CGFloat] = [226, 260, 294, 328]
             return CGPoint(x: card.frame.minX + across[page.rawValue], y: card.frame.maxY - 30)
         }
         var alert = LiveActivity(icon: .brand("codex"), leading: "Refactor upload\u{2026}", trailing: "needs approval",
                                  tint: .white, trailingTint: HP.amber, dot: true, key: "need-tour")
-        alert.hold = 2.6
+        alert.hold = placement == nil ? 2.6 : 1.35
 
-        let script: [(TimeInterval, Step)] = [
-            (0.6, .glide(to: { face }, over: 0.6)),
-            (1.9, .toggle),
-            (2.3, .glide(to: { symbol(.ai) }, over: 0.55)),
-            (3.0, .click(.ai)),
-            (4.6, .still(dark ? "tour-ai-dark" : "tour-ai-light")),
-            (5.4, .glide(to: { symbol(.mac) }, over: 0.4)),
-            (6.0, .click(.mac)),
-            (7.6, .glide(to: { symbol(.desk) }, over: 0.35)),
-            (8.2, .click(.desk)),
-            (9.8, .glide(to: { symbol(.home) }, over: 0.45)),
-            (10.4, .click(.home)),
-            (11.25, .glide(to: { face }, over: 0.5)),
-            (11.9, .toggle),
-            (12.1, .glide(to: { rest }, over: 0.6)),
-            (13.4, .alert),
-        ]
-        let length: TimeInterval = 16.6
+        let script: [(TimeInterval, Step)]
+        let length: TimeInterval
+        if let placement {
+            let name = placement.rawValue
+            script = [
+                (0.2, .still(name + "-rest")),
+                (0.55, .glide(to: { face }, over: 0.55)),
+                (1.72, .glide(to: { CGPoint(x: card.frame.midX, y: card.frame.midY) }, over: 0.4)),
+                (2.3, .still(name + "-open")),
+                (2.65, .glide(to: { rest }, over: 0.45)),
+                (3.85, .alert),
+                (4.4, .still(name + "-alert")),
+            ]
+            length = 5.7
+        } else {
+            script = [
+                (0.6, .glide(to: { face }, over: 0.6)),
+                (1.9, .toggle),
+                (2.3, .glide(to: { CGPoint(x: card.frame.minX + 98, y: card.frame.maxY - 157) }, over: 0.55)),
+                (3.0, .inspectClaude),
+                (3.3, .glide(to: { symbol(.ai) }, over: 0.55)),
+                (4.3, .still(dark ? "tour-provider-dark" : "tour-provider-light")),
+                (5.3, .click(.ai)),
+                (6.9, .still(dark ? "tour-ai-dark" : "tour-ai-light")),
+                (7.7, .glide(to: { symbol(.mac) }, over: 0.4)),
+                (8.3, .click(.mac)),
+                (9.9, .glide(to: { symbol(.desk) }, over: 0.35)),
+                (10.5, .click(.desk)),
+                (12.1, .glide(to: { symbol(.home) }, over: 0.45)),
+                (12.7, .click(.home)),
+                (13.55, .glide(to: { face }, over: 0.5)),
+                (14.2, .toggle),
+                (14.4, .glide(to: { rest }, over: 0.6)),
+                (15.7, .alert),
+            ]
+            length = 18.9
+        }
 
         var next = 0
         var glide: (from: CGPoint, to: CGPoint, start: TimeInterval, length: TimeInterval)?
@@ -213,6 +272,9 @@ enum TourFilm {
                 case .toggle:
                     pointer.pressedUntil = t + 0.12
                     rail.tapped()
+                case .inspectClaude:
+                    pointer.pressedUntil = t + 0.12
+                    pages.inspectUsage("claude", windowLabel: "5h")
                 case .click(let page):
                     pointer.pressedUntil = t + 0.12
                     pages.select(page)
@@ -309,7 +371,25 @@ enum TourFilm {
                        : CGColor(srgbRed: 0.93, green: 0.94, blue: 0.96, alpha: 1)
         let bottom = dark ? CGColor(srgbRed: 0.08, green: 0.085, blue: 0.11, alpha: 1)
                           : CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: 1)
-        if flat {
+        if let side = pointer.placement {
+            // Keep contrast around the solid edge tabs and the Dock bar.
+            let colors = dark
+                ? [CGColor(srgbRed: 0.63, green: 0.57, blue: 0.90, alpha: 1),
+                   CGColor(srgbRed: 0.32, green: 0.32, blue: 0.62, alpha: 1), top]
+                : [CGColor(srgbRed: 0.40, green: 0.57, blue: 0.77, alpha: 1),
+                   CGColor(srgbRed: 0.65, green: 0.75, blue: 0.90, alpha: 1), top]
+            let center = CGPoint(x: size.width * (side == .right ? 1 : side == .bottom ? 0.35 : 0),
+                                 y: size.height * (side == .bottom ? 0 : 0.74))
+            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                         colors: colors as CFArray, locations: [0, 0.48, 1]) {
+                context.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center,
+                                           endRadius: size.width, options: .drawsAfterEndLocation)
+            }
+            if let dock = pointer.dock {
+                drawDock(in: context, frame: dock.offsetBy(dx: -region.minX, dy: -region.minY)
+                    .applying(CGAffineTransform(scaleX: scale, y: scale)))
+            }
+        } else if flat {
             context.setFillColor(top)
             context.fill(bounds)
         } else if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
@@ -337,6 +417,30 @@ enum TourFilm {
             let y = (pointer.point.y - region.minY) * scale - (h - hot.y)
             context.draw(arrow, in: CGRect(x: x, y: y, width: w, height: h))
         }
+    }
+
+    /// An illustrative Dock of stock apps, independent of the user's desktop.
+    private static let dockIcons: [CGImage] = (["/System/Library/CoreServices/Finder.app"] +
+        ["Messages", "Mail", "Maps", "Photos", "Notes", "Reminders", "Music", "TV", "App Store", "System Settings"]
+            .map { "/System/Applications/\($0).app" }).compactMap {
+        var rect = CGRect(x: 0, y: 0, width: 96, height: 96)
+        return NSWorkspace.shared.icon(forFile: $0).cgImage(forProposedRect: &rect, context: nil, hints: nil)
+    }
+
+    private static func drawDock(in context: CGContext, frame: CGRect) {
+        let r = frame.height * 0.38
+        let dock = CGPath(roundedRect: frame, cornerWidth: r, cornerHeight: r, transform: nil)
+        context.saveGState()
+        context.setFillColor(CGColor(gray: 0.08, alpha: 0.56))
+        context.setStrokeColor(CGColor(gray: 1, alpha: 0.35))
+        context.addPath(dock)
+        context.drawPath(using: .fillStroke)
+        let size = frame.height * 0.85
+        for (index, icon) in dockIcons.enumerated() {
+            let x = frame.minX + frame.height * 0.13 + CGFloat(index) * size
+            context.draw(icon, in: CGRect(x: x, y: frame.midY - size * 0.46, width: size, height: size))
+        }
+        context.restoreGState()
     }
 
     private static func write(png image: CGImage, to url: URL) {

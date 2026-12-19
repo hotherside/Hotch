@@ -63,6 +63,8 @@ final class CardPresence: ObservableObject {
     }
     /// Where the card grows from: the side of the anchor that opened it.
     @Published var origin: UnitPoint = .topTrailing
+    @Published var fromRail = false
+    @Published var finish: HotchPrefs.RailFinish = .liquidGlass
     @Published var showsTabs = true
     /// The menu bar's card also carries refresh and quit.
     @Published var showsAppButtons = false
@@ -87,6 +89,19 @@ struct CardRoot: View {
     let onSize: (CGSize) -> Void
     @ObservedObject private var settings = AppSettings.shared
 
+    // Let the glass lead by a few points along the opening axis. Content
+    // fades at its final size and position, including on a low or offset rail.
+    private var glass: some View {
+        let dock = presence.origin == .bottom
+        let tucked = presence.fromRail && !presence.visible && !HMotion.reduceMotion
+        return GlassBackground(radius: CardMetrics.radius, finish: presence.finish)
+            .scaleEffect(x: tucked && !dock ? 0.955 : 1,
+                         y: tucked && dock ? 0.968 : 1,
+                         anchor: presence.origin)
+            .animation(HMotion.reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.24, 1, duration: 0.18),
+                       value: presence.visible)
+    }
+
     var body: some View {
         Group {
             if presence.mounted {
@@ -104,7 +119,7 @@ struct CardRoot: View {
             }
         }
         .environment(\.usageDisplayMode, settings.displayMode)
-        .background(GlassBackground(radius: CardMetrics.radius))
+        .background(glass)
         .clipShape(RoundedRectangle(cornerRadius: CardMetrics.radius, style: .continuous))
         .fixedSize()
         .background(GeometryReader { geo in
@@ -112,8 +127,6 @@ struct CardRoot: View {
         })
         .onPreferenceChange(CardSizeKey.self) { onSize($0) }
         .opacity(presence.visible ? 1 : 0)
-        // The card stays attached to the tab. Fading in place avoids the
-        // text zoom and blur that made opening feel like a second movement.
         .animation(HMotion.reduceMotion ? nil : .easeOut(duration: 0.16), value: presence.visible)
         .modifier(PinnedToCorner(alignment: presence.alignment))
     }
@@ -153,34 +166,56 @@ private struct PinnedLayout: Layout {
     }
 }
 
-/// Glass that follows the system appearance, with a hairline edge.
+extension HotchPrefs.RailFinish {
+    /// Apply the palette to the anchor's own windows only. Clearing the
+    /// override hands Liquid Glass back to the system, including automatic mode.
+    var appearance: NSAppearance? {
+        switch self {
+        case .white: return NSAppearance(named: .aqua)
+        case .black: return NSAppearance(named: .darkAqua)
+        case .liquidGlass: return nil
+        }
+    }
+
+    var solid: Color? {
+        switch self {
+        case .white: return .white
+        case .black: return .black
+        case .liquidGlass: return nil
+        }
+    }
+}
+
 struct GlassBackground: View {
     var radius: CGFloat
+    var finish: HotchPrefs.RailFinish = .liquidGlass
     var corners: RectangleCornerRadii? = nil
     var outline: AnyShape? = nil
     var body: some View {
         GlassShape(shape: outline
             ?? corners.map { AnyShape(UnevenRoundedRectangle(cornerRadii: $0, style: .continuous)) }
-            ?? AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)))
+            ?? AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)), finish: finish)
     }
 }
 
-/// The glass itself, in a concrete shape: an animatable shape (the rail
-/// growing a bubble) keeps animating through it, which a type-erased one
-/// would not promise.
+/// A concrete shape keeps the rail's curved shoulders animatable.
 struct GlassShape<S: Shape>: View {
     var shape: S
+    var finish: HotchPrefs.RailFinish = .liquidGlass
     @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var opaque: Bool { reduceTransparency || HMotion.reduceTransparency }
 
     var body: some View {
-        if #available(macOS 26.0, *), !snapshot, !opaque {
+        if let solid = finish.solid {
+            // A bezel-coloured edge stays pure even while the contour moves.
+            shape.fill(solid)
+        } else if #available(macOS 26.0, *), !snapshot, !opaque {
             // Keep small numbers legible over contrasting windows. The
             // system owns the refraction, highlights and backdrop blur.
             Color.clear.glassEffect(.regular, in: shape)
-                .overlay(shape.fill(Dynamic.color(dark: .init(white: 0.08, alpha: 0.20),
-                                                  light: .init(white: 1, alpha: 0.20))))
+                .overlay(shape.fill(Dynamic.color(dark: .init(white: 0.01, alpha: 0.48),
+                                                  light: .init(white: 1, alpha: 0.35))))
         } else {
             fallback
         }
@@ -189,10 +224,10 @@ struct GlassShape<S: Shape>: View {
     private var fallback: some View {
         // ImageRenderer cannot rasterise a material, so renders get a flat
         // stand-in of the same tone.
-        shape.fill(snapshot || opaque ? AnyShapeStyle(Dynamic.color(dark: .init(white: 0.13, alpha: opaque ? 1 : 0.96),
+        shape.fill(snapshot || opaque ? AnyShapeStyle(Dynamic.color(dark: .init(white: 0.075, alpha: opaque ? 1 : 0.96),
                                                           light: .init(white: 0.96, alpha: opaque ? 1 : 0.97)))
                             : AnyShapeStyle(.regularMaterial))
-            .overlay(shape.fill(Dynamic.color(dark: .init(white: 0.08, alpha: 0.45), light: .init(white: 1, alpha: 0.35))))
+            .overlay(shape.fill(Dynamic.color(dark: .init(white: 0.01, alpha: 0.52), light: .init(white: 1, alpha: 0.35))))
             .overlay(shape.stroke(Dynamic.color(dark: .init(white: 1, alpha: 0.14), light: .init(white: 0, alpha: 0.12)), lineWidth: 0.75))
     }
 }
@@ -257,13 +292,21 @@ final class CardPanelController {
             .store(in: &cancellables)
     }
 
-    func show(origin: UnitPoint, alignment: Alignment, showsTabs: Bool, appButtons: Bool = false,
+    func applyFinish(_ finish: HotchPrefs.RailFinish) {
+        guard presence.finish != finish else { return }
+        panel.appearance = finish.appearance
+        presence.finish = finish
+    }
+
+    func show(origin: UnitPoint, alignment: Alignment, showsTabs: Bool, appButtons: Bool = false, fromRail: Bool = false,
               placement: @escaping (CGSize) -> CGRect) {
         hideWork?.cancel()
         shrinkWork?.cancel()
         shrinkWork = nil
         self.placement = placement
         presence.origin = origin
+        presence.fromRail = fromRail
+        applyFinish(fromRail ? HotchPrefs.shared.railFinish : .liquidGlass)
         presence.alignment = alignment
         presence.showsAppButtons = appButtons
         presence.showsTabs = showsTabs
@@ -301,6 +344,7 @@ final class CardPanelController {
                 self.panel.orderOut(nil)
                 self.presence.mounted = false
                 // A detour is not a place to come back to.
+                self.deps.pages.usageDetail = nil
                 self.deps.pages.macDetail = nil
                 self.deps.pages.backpackCard = false
             }
@@ -368,6 +412,7 @@ final class CardPanelController {
 final class RailState: ObservableObject {
     enum Phase: Equatable { case collapsed, expanded, alert }
     @Published var style: HotchPrefs.RailStyle = .detailed
+    @Published var finish: HotchPrefs.RailFinish = .liquidGlass
 
     var isMinimal: Bool { side != .bottom && style == .minimal }
     @Published var phase: Phase = .collapsed
@@ -522,6 +567,13 @@ final class RailController {
     }
 
     private func refreshReadouts() {
+        if state.finish != prefs.railFinish {
+            let finish = prefs.railFinish
+            panel.appearance = finish.appearance
+            state.finish = finish
+            label.applyFinish(finish)
+            if card.presence.fromRail { card.applyFinish(finish) }
+        }
         slotPolicy.update(chosen: chosenReadouts, focusClock: prefs.railFocusClock,
                           focusActive: card.deps.focus.isRunning, expanded: state.phase == .expanded)
         if state.readouts != slotPolicy.targets { state.readouts = slotPolicy.targets }
@@ -684,7 +736,7 @@ final class RailController {
         // away from one attachment, recalculated only if the rail moves.
         card.show(origin: side == .bottom ? .bottom : (side == .right ? .topTrailing : .topLeading),
                   alignment: side == .bottom ? .bottom : (side == .right ? .topTrailing : .topLeading),
-                  showsTabs: true) { [weak self] size in
+                  showsTabs: true, fromRail: true) { [weak self] size in
             guard let self, let visible = self.screen?.visibleFrame else { return CGRect(origin: .zero, size: size) }
             let column = self.restingFrame
             let attachment = RailGeometry.cardAttachment(rail: column, visible: visible, side: edge,
@@ -726,7 +778,7 @@ final class RailController {
 
     private func setHovering(_ over: Bool) {
         guard state.hovering != over else { return }
-        withAnimation(.easeOut(duration: 0.12)) { state.hovering = over }
+        state.hovering = over
     }
 
     func toggle() {
@@ -963,7 +1015,6 @@ struct RailView: View {
     var onMove: (HotchPrefs.EdgeSide) -> Void = { _ in }
     var onOpenSettings: () -> Void = {}
     @ObservedObject private var settings = AppSettings.shared
-    @Environment(\.snapshotRendering) private var snapshot
 
     private var right: Bool { state.side == .right }
     /// Lying along the bottom edge beside the Dock, rather than standing on
@@ -976,17 +1027,12 @@ struct RailView: View {
 
     /// A long, tangent curve lets the rail flow out of the display edge.
     static let taper = RailGeometry.taper
-    static let ring: CGFloat = 26
+    static let ring: CGFloat = 27
     static let ringLine: CGFloat = 2
     static let valueHeight: CGFloat = 13
-    static let ringToValue: CGFloat = 2
-    static var item: CGFloat { ring + ringToValue + valueHeight }
-    static let bubbleWidth: CGFloat = 264
-    static let bubbleHeight: CGFloat = 32
-    static let barItem = RailGeometry.slot
-    static let barRadius: CGFloat = 15
-
-    private var ringSize: CGFloat { Self.ring }
+    private var ringToValue: CGFloat { bottom ? 0 : 1 }
+    // Leave space over the ring even beside a 44pt Dock.
+    private var ringSize: CGFloat { bottom ? Self.ring - 3 : Self.ring }
     private var ringLine: CGFloat { Self.ringLine }
 
     /// The slot an alert is about, so its label sits level with it: sessions
@@ -1024,35 +1070,37 @@ struct RailView: View {
     @ViewBuilder
     private var outline: some View {
         if state.isMinimal {
-            Capsule().fill(needsYou ? HP.amber : HP.text2)
+            Capsule().fill(needsYou ? HP.amber : (state.finish.solid ?? HP.text2))
                 .padding(.horizontal, 1)
         } else if state.dragging {
             // Off the edge it has nothing to blend into: a plain rounded
             // body, the tapers folded away.
-            GlassBackground(radius: 14)
+            GlassBackground(radius: 14, finish: state.finish)
                 .padding(bottom ? .horizontal : .vertical, Self.taper * 0.4)
                 .transition(.opacity)
         } else {
-            let shape = RailShape(edge: state.side,
-                                  taper: Self.taper,
-                                  tabWidth: nil,
-                                  // Alerts speak through the label; the shape never grows.
-                                  bubble: 0,
-                                  bubbleCenter: 0,
-                                  bubbleLength: Self.bubbleWidth,
-                                  bubbleHeight: Self.bubbleHeight)
-            GlassShape(shape: shape)
+            let shape = EdgeTabShape(right: right, taper: Self.taper, lift: lift)
+            GlassShape(shape: shape, finish: state.finish)
                 .overlay { shape.fill(stateTint) }
+                .animation(response, value: engaged)
                 .transition(.opacity)
         }
     }
 
-    /// The tab's one hover and open state, laid over its own glass so the
-    /// whole shape responds: the card's tile tint on hover, its hover tint
-    /// while the card is open.
+    /// The shoulders, dial markers and tint stay engaged
+    /// when a hover turns into an open card, without restarting the spring.
+    private var engaged: Bool {
+        !state.dragging && (state.hovering || state.phase != .collapsed)
+    }
+
+    private var lift: CGFloat { engaged && !HMotion.reduceMotion ? 1 : 0 }
+    private var response: Animation? {
+        guard !HMotion.reduceMotion else { return nil }
+        return engaged ? .spring(duration: 0.23, bounce: 0.12) : .easeOut(duration: 0.18)
+    }
+
     private var stateTint: Color {
-        if state.phase == .expanded { return HP.tileHover }
-        return state.hovering && !state.dragging ? HP.tile : .clear
+        engaged && state.finish == .liquidGlass ? HP.tile : .clear
     }
 
     var body: some View {
@@ -1107,24 +1155,13 @@ struct RailView: View {
     /// Dock's. An alert floats above it as a label, the way the Dock names an
     /// app (`DockLabel`).
     private var bar: some View {
-        ZStack {
-            dockGlass
-                .overlay {
-                    RoundedRectangle(cornerRadius: Self.barRadius, style: .continuous).fill(stateTint)
-                }
+        let shape = RoundedRectangle(cornerRadius: 15 + 3 * lift, style: .circular)
+        return ZStack {
+            // Use the tab's contrast layer over the system glass here too.
+            GlassShape(shape: shape, finish: state.finish)
+                .overlay { shape.fill(stateTint) }
+                .animation(response, value: engaged)
             slots
-        }
-    }
-
-    /// The Dock's own glass on macOS 26 and later, so the two read as a
-    /// pair; Hotch's glass before that, and in renders.
-    @ViewBuilder
-    private var dockGlass: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.barRadius, style: .continuous)
-        if #available(macOS 26.0, *), !snapshot, !HMotion.reduceTransparency {
-            Color.clear.glassEffect(.regular, in: shape)
-        } else {
-            GlassShape(shape: shape)
         }
     }
 
@@ -1204,14 +1241,13 @@ struct RailView: View {
         return readout(tight.flatMap { $0.percent(mode) }.map(SysFmt.percent), unit: "%",
                        tint: critical ? HP.red : HP.text) {
             ring(tight.flatMap { $0.fillShare(mode) }, color: critical ? HP.red : identity.accent) {
-                BrandMark(kind: identity.mark, size: 11, tint: identity.accent)
+                BrandMark(kind: identity.mark, size: 12, tint: HP.text)
             }
         }
     }
 
     private func tightest(_ providerID: String) -> UsageWindow? {
-        store.usages.first { $0.providerID == providerID }?
-            .windows.max { ($0.consumedPercent ?? -1) < ($1.consumedPercent ?? -1) }
+        store.usages.first { $0.providerID == providerID }?.tightestWindow
     }
 
     /// Active sessions, one short arc each (amber waits on you), so a count
@@ -1248,39 +1284,51 @@ struct RailView: View {
     /// A ring with its icon in the middle and the value underneath.
     private func readout<Ring: View>(_ number: String?, unit: String?, tint: Color,
                                      @ViewBuilder ring: () -> Ring) -> some View {
-        VStack(spacing: Self.ringToValue) {
+        VStack(spacing: ringToValue) {
             ring()
             Group {
                 if let number {
                     Text(number).foregroundStyle(tint)
-                        + Text(unit ?? "").font(.system(size: 9, weight: .semibold, design: .rounded))
-                            .foregroundStyle(HP.text3)
+                        + Text(unit ?? "").font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(tint.opacity(0.83))
                 } else {
                     Text("–").foregroundStyle(HP.text3)
                 }
             }
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(.system(size: bottom ? 11 : 11.5, weight: .medium))
             .monospacedDigit()
             .lineLimit(1)
             .fixedSize()
             .frame(height: Self.valueHeight)
         }
-        .frame(width: readoutWidth, height: Self.item)
+        .frame(width: readoutWidth, height: ringSize + ringToValue + Self.valueHeight)
     }
 
     private func ring<Center: View>(_ share: Double?, color: Color,
                                     @ViewBuilder center: () -> Center) -> some View {
-        // Whole percents, and no easing: memory and CPU move every second,
-        // and a ring easing each move kept the tab drawing frames almost
-        // continuously (about 7% of a core at rest).
-        let step = share.map { (min(1, max(0, $0)) * 100).rounded() / 100 }
+        let dial = RailDial(share: share, bottom: bottom)
+        let origin = CGPoint(x: ringSize / 2, y: ringSize / 2)
+        let stroke = StrokeStyle(lineWidth: ringLine, lineCap: .round)
+        func arc(to angle: Double) -> Path {
+            var p = Path()
+            p.addArc(center: origin, radius: dial.radius, startAngle: .degrees(RailDial.start),
+                     endAngle: .degrees(angle), clockwise: false)
+            return p
+        }
         return ZStack {
-            Circle().stroke(HP.track, lineWidth: ringLine)
-            if let step {
-                Circle()
-                    .trim(from: 0, to: max(0.015, step))
-                    .stroke(color, style: StrokeStyle(lineWidth: ringLine, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+            arc(to: RailDial.start + RailDial.sweep).stroke(HP.track, style: stroke)
+            if let marker = dial.marker {
+                if dial.end > RailDial.start {
+                    arc(to: dial.end).stroke(color, style: stroke)
+                }
+                // Only the diameter springs on hover. Sensor ticks always
+                // place the dot immediately and never animate at idle.
+                Circle().fill(color)
+                    .frame(width: 5.3, height: 5.3)
+                    .overlay { Circle().strokeBorder(Dynamic.color(dark: .black, light: .white), lineWidth: 0.55) }
+                    .scaleEffect(1 + 0.32 * lift)
+                    .animation(response, value: engaged)
+                    .offset(x: marker.x, y: marker.y)
             }
             center()
         }
@@ -1334,106 +1382,48 @@ struct RailView: View {
     }
 }
 
-/// The rail's whole outline, one path so the glass and its hairline run
-/// unbroken: the tab (square on the screen edge, ends thinning into it) and,
-/// while it speaks, a bubble that slides out of the tab beside the readout
-/// the alert is about, joined to it by small inward curves.
-struct RailShape: Shape {
-    var edge: HotchPrefs.EdgeSide
-    var taper: CGFloat
-    /// The tab's depth from the edge, with any bubble reaching beyond it;
-    /// nil when the tab is the whole shape.
-    var tabWidth: CGFloat?
-    /// 0 hidden in the tab, 1 fully out.
-    var bubble: CGFloat
-    /// From the top of the shape to the bubble's middle.
-    var bubbleCenter: CGFloat
-    var bubbleLength: CGFloat
-    var bubbleHeight: CGFloat
-
-    var animatableData: CGFloat {
-        get { bubble }
-        set { bubble = newValue }
-    }
-
-    /// Drawn once, for the right edge, and mirrored for the left.
-    func path(in rect: CGRect) -> Path {
-        switch edge {
-        case .right:
-            return standing(in: rect)
-        case .left:
-            return standing(in: rect)
-                .applying(CGAffineTransform(translationX: rect.minX + rect.maxX, y: 0).scaledBy(x: -1, y: 1))
-        case .bottom:
-            // The bottom bar is a Dock-style container, drawn by the view.
-            return Path(roundedRect: rect, cornerRadius: RailView.barRadius, style: .continuous)
-        }
-    }
-
-    private func standing(in rect: CGRect) -> Path {
-        let tabWidth = self.tabWidth ?? rect.width
-        let tab = CGRect(x: rect.maxX - tabWidth, y: rect.minY, width: tabWidth, height: rect.height)
-        var path = EdgeTabShape(right: true, taper: taper).path(in: tab)
-        let out = bubbleLength * max(0, min(1, bubble))
-        if out > 0.5 {
-            let inner = tab.minX
-            let top = rect.minY + bubbleCenter - bubbleHeight / 2
-            // Ends at the screen edge, under the tab, so its far corners never show.
-            let body = CGRect(x: inner - out, y: top, width: out + tabWidth, height: bubbleHeight)
-            path = path.union(Path(roundedRect: body, cornerRadius: min(bubbleHeight / 2, out / 2), style: .continuous))
-            // The inward curves where the bubble meets the tab, grown in
-            // with the bubble so a short stub has no ears.
-            let r = min(8, out / 3)
-            if r > 0.5 {
-                var fillets = Path()
-                fillets.move(to: CGPoint(x: inner + 0.5, y: top - r))
-                fillets.addLine(to: CGPoint(x: inner, y: top - r))
-                fillets.addQuadCurve(to: CGPoint(x: inner - r, y: top), control: CGPoint(x: inner, y: top))
-                fillets.addLine(to: CGPoint(x: inner - r, y: top + 0.5))
-                fillets.addLine(to: CGPoint(x: inner + 0.5, y: top + 0.5))
-                fillets.closeSubpath()
-                let bottom = top + bubbleHeight
-                fillets.move(to: CGPoint(x: inner + 0.5, y: bottom + r))
-                fillets.addLine(to: CGPoint(x: inner, y: bottom + r))
-                fillets.addQuadCurve(to: CGPoint(x: inner - r, y: bottom), control: CGPoint(x: inner, y: bottom))
-                fillets.addLine(to: CGPoint(x: inner - r, y: bottom - 0.5))
-                fillets.addLine(to: CGPoint(x: inner + 0.5, y: bottom - 0.5))
-                fillets.closeSubpath()
-                path = path.union(fillets)
-            }
-        }
-        return path
-    }
-}
-
-/// The rail's outline. Square against the screen edge; at the top and bottom
-/// an S-curve leaves the edge at a tangent and thins the tab to nothing, so it
-/// reads as a swell in the edge rather than a box stuck to it. Drawn for the
-/// right edge and mirrored for the left.
+/// Two tangent curves form each shoulder. The first turns away from the
+/// display edge and the second rolls into the side of the tab. Only their
+/// shared horizontal tangent moves, leaving the layout and hit area fixed.
 struct EdgeTabShape: Shape {
     var right: Bool
     var taper: CGFloat
+    var lift: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { lift }
+        set { lift = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
-        let t = min(taper, rect.height / 2)
-        // Closed just past the edge, so the stroke along it is clipped away
-        // by the window and only the curved side shows a hairline.
-        let edge = rect.maxX + 1
-        let inner = rect.minX
+        let t = min(taper, rect.height / 3.2)
+        let inside = rect.minX
+        let edge = rect.maxX
+        let mid = rect.minX + rect.width * 0.55
+        let upper = t * (0.56 - 0.095 * lift)
+        let lower = t * (0.80 - 0.16 * lift)
+        let top = rect.minY
+        let bottom = rect.maxY
         var p = Path()
-        p.move(to: CGPoint(x: edge, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addCurve(to: CGPoint(x: inner, y: rect.minY + t),
-                   control1: CGPoint(x: rect.maxX, y: rect.minY + t * 0.62),
-                   control2: CGPoint(x: inner, y: rect.minY + t * 0.38))
-        p.addLine(to: CGPoint(x: inner, y: rect.maxY - t))
-        p.addCurve(to: CGPoint(x: rect.maxX, y: rect.maxY),
-                   control1: CGPoint(x: inner, y: rect.maxY - t * 0.38),
-                   control2: CGPoint(x: rect.maxX, y: rect.maxY - t * 0.62))
-        p.addLine(to: CGPoint(x: edge, y: rect.maxY))
+        // Close outside the screen so the glass has no seam along the edge.
+        p.move(to: CGPoint(x: edge + 1, y: top))
+        p.addLine(to: CGPoint(x: edge, y: top))
+        p.addCurve(to: CGPoint(x: mid, y: top + upper),
+                   control1: CGPoint(x: edge, y: top + upper * 0.73),
+                   control2: CGPoint(x: edge - t * 0.4, y: top + upper))
+        p.addCurve(to: CGPoint(x: inside, y: top + t * 1.5),
+                   control1: CGPoint(x: inside + t * 0.36, y: top + upper),
+                   control2: CGPoint(x: inside, y: top + upper + t * 0.3))
+        p.addLine(to: CGPoint(x: inside, y: bottom - t * 1.75))
+        p.addCurve(to: CGPoint(x: mid, y: bottom - lower),
+                   control1: CGPoint(x: inside, y: bottom - lower - t * 0.3),
+                   control2: CGPoint(x: inside + t * 0.36, y: bottom - lower))
+        p.addCurve(to: CGPoint(x: edge, y: bottom),
+                   control1: CGPoint(x: edge - t * 0.4, y: bottom - lower),
+                   control2: CGPoint(x: edge, y: bottom - lower * 0.73))
+        p.addLine(to: CGPoint(x: edge + 1, y: bottom))
         p.closeSubpath()
-        guard !right else { return p }
-        return p.applying(CGAffineTransform(translationX: rect.minX + rect.maxX, y: 0).scaledBy(x: -1, y: 1))
+        return right ? p : p.applying(.init(translationX: rect.midX * 2, y: 0).scaledBy(x: -1, y: 1))
     }
 }
 
@@ -1470,6 +1460,11 @@ final class DockLabel {
     }
 
     var frame: CGRect { state.visible ? panel.frame : .zero }
+
+    func applyFinish(_ finish: HotchPrefs.RailFinish) {
+        panel.appearance = finish.appearance
+        state.finish = finish
+    }
 
     /// Beside a tab standing on a side edge, centred on the readout the alert
     /// is about. The gap keeps it a label rather than part of the tab.
@@ -1518,6 +1513,7 @@ final class DockLabel {
 @MainActor
 final class DockLabelState: ObservableObject {
     @Published var alert: LiveActivity?
+    @Published var finish: HotchPrefs.RailFinish = .liquidGlass
     @Published var visible = false
     /// The edge it grows out of: the bar below it, or the tab beside it.
     @Published var growsFrom: UnitPoint = .bottom
@@ -1528,6 +1524,11 @@ struct DockLabelView: View {
     var onTap: (LiveActivity) -> Void = { _ in }
     @Environment(\.snapshotRendering) private var snapshot
 
+    // Some alerts supply white text for the black camera notch.
+    private func ink(_ color: Color) -> Color {
+        color == .white ? HP.text : color
+    }
+
     var body: some View {
         Group {
             if let a = state.alert {
@@ -1537,18 +1538,18 @@ struct DockLabelView: View {
                         let identity = ProviderIdentity.identity(for: id)
                         BrandMark(kind: identity.mark, size: 12, tint: identity.accent)
                     case .symbol(let name):
-                        Image(systemName: name).font(.system(size: 11, weight: .semibold)).foregroundStyle(a.tint)
+                        Image(systemName: name).font(.system(size: 11, weight: .semibold)).foregroundStyle(ink(a.tint))
                     }
                     Text(a.leading).foregroundStyle(HP.text)
-                    if a.dot { Circle().fill(a.trailingTint).frame(width: 5, height: 5) }
-                    Text(a.trailing).foregroundStyle(a.trailingTint)
+                    if a.dot { Circle().fill(ink(a.trailingTint)).frame(width: 5, height: 5) }
+                    Text(a.trailing).foregroundStyle(ink(a.trailingTint))
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 12)
                 .frame(height: 28)
-                .modifier(LabelGlass(snapshot: snapshot))
+                .modifier(LabelGlass(snapshot: snapshot, finish: state.finish))
                 .contentShape(Capsule())
                 .onTapGesture { onTap(a) }
                 .help("Click to go to it")
@@ -1564,8 +1565,11 @@ struct DockLabelView: View {
 /// The Dock's own glass on macOS 26 and later; Hotch's glass before that.
 private struct LabelGlass: ViewModifier {
     var snapshot: Bool
+    var finish: HotchPrefs.RailFinish
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *), !snapshot {
+        if let solid = finish.solid {
+            content.background(Capsule().fill(solid))
+        } else if #available(macOS 26.0, *), !snapshot, !HMotion.reduceTransparency {
             content.glassEffect(.regular, in: Capsule())
         } else {
             content.background(GlassShape(shape: Capsule()))
@@ -2290,6 +2294,7 @@ final class AnchorManager {
     /// Opens the card on a section, pinned so it waits for the person.
     func open(_ page: PanelPage, detail: SystemDetailKind? = nil) {
         let pages = card.deps.pages
+        pages.usageDetail = nil
         pages.page = page
         pages.backpackCard = false
         pages.macDetail = detail

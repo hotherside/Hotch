@@ -12,7 +12,6 @@ struct CompactHome: View {
     @ObservedObject var system: SystemMonitor
     @ObservedObject var focus: FocusStore
     @ObservedObject var clipboard: ClipboardStore
-    let history: UsageHistoryStore
     let now: Date
     let nav: SectionNav
 
@@ -24,15 +23,17 @@ struct CompactHome: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(needing.prefix(2)) { session in
                 NeedsYouLine(session: session) { nav.jump(session) }
             }
             BlockHeading(title: "AI usage", link: sessionsLabel) { nav.go(.ai) }
             usage
-            BlockHeading(title: "This Mac", link: "More") { nav.go(.mac) }
+            CardRule().padding(.top, 3)
+            BlockHeading(title: "This Mac") { nav.go(.mac) }
             HomeMacTiles(system: system, nav: nav)
-            BlockHeading(title: "Desk", link: "More") { nav.go(.desk) }
+            CardRule().padding(.top, 3)
+            BlockHeading(title: "Desk") { nav.go(.desk) }
             HomeDesk(focus: focus, clipboard: clipboard, now: now, nav: nav)
         }
     }
@@ -50,45 +51,45 @@ struct CompactHome: View {
             }
             .buttonStyle(TileButtonStyle(radius: 12))
         } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
-                ForEach(store.usages.prefix(4)) { usage in
+            VStack(spacing: 2) {
+                ForEach(store.usages) { usage in
                     Button {
-                        if usage.needsSetup { nav.openSettings() } else { nav.go(.ai) }
+                        if usage.needsSetup { nav.openSettings() }
+                        else { nav.inspectUsage(usage.providerID, usage.tightestWindow?.shortWindowLabel) }
                     } label: {
                         HomeUsageTile(usage: usage, now: now)
                     }
-                    .buttonStyle(TileButtonStyle(radius: 12))
+                    .buttonStyle(RowButtonStyle())
+                    .help(usage.needsSetup ? "Open Settings" : "Show \(usage.displayName) usage and sessions")
                 }
             }
         }
     }
 }
 
-/// A block's small heading with the way into its tab on the right.
+/// One keyboard and pointer target for the whole section heading.
 struct BlockHeading: View {
     let title: String
-    let link: String
+    var link: String = ""
     var action: () -> Void
 
     var body: some View {
-        HStack {
-            Kicker(text: title)
-            Spacer(minLength: 4)
-            Button(action: action) {
-                HStack(spacing: 3) {
-                    Text(link)
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
-                }
-                .font(.system(size: CT.caption, weight: .medium))
-                .foregroundStyle(HP.text3)
-                .padding(.horizontal, 4).frame(height: 20)
-                .contentShape(Rectangle())
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: CT.title, weight: .semibold))
+                    .foregroundStyle(HP.text)
+                Spacer(minLength: 4)
+                if !link.isEmpty { Text(link).font(.system(size: CT.caption)) }
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(RowButtonStyle())
-            .accessibilityLabel("\(title): \(link)")
+            .foregroundStyle(HP.text3)
+            .padding(.horizontal, 2).frame(height: 22)
+            .contentShape(Rectangle())
         }
-        .padding(.leading, 2)
-        .padding(.top, 2)
+        .buttonStyle(RowButtonStyle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -100,7 +101,7 @@ struct NeedsYouLine: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(HP.amber)
+                Image(systemName: "hand.raised").foregroundStyle(HP.amber)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     (Text("Needs you").fontWeight(.semibold).foregroundColor(HP.amber)
@@ -120,7 +121,7 @@ struct NeedsYouLine: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(HP.amber.opacity(0.13)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(HP.amber.opacity(0.095)))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -131,57 +132,62 @@ struct NeedsYouLine: View {
     }
 }
 
-/// A provider at home: its tightest window as a ring, or its balance.
+extension ProviderUsage {
+    /// The same constraint drives the tab, the home row and the initial chart.
+    var tightestWindow: UsageWindow? {
+        windows.max { ($0.consumedPercent ?? -1) < ($1.consumedPercent ?? -1) }
+    }
+}
+
 struct HomeUsageTile: View {
     let usage: ProviderUsage
     let now: Date
     @Environment(\.usageDisplayMode) private var mode
-    private var identity: ProviderIdentity { ProviderIdentity.identity(for: usage.providerID) }
-    private var tightest: UsageWindow? {
-        usage.windows.max { ($0.consumedPercent ?? -1) < ($1.consumedPercent ?? -1) }
-    }
 
     var body: some View {
-        HStack(spacing: 9) {
-            ZStack {
-                if let window = tightest {
-                    ForecastRing(share: window.fillShare(mode), isCritical: window.isCritical,
-                                 color: identity.accent, size: 32, lineWidth: 3)
-                } else {
-                    Circle().stroke(HP.track, lineWidth: 3).frame(width: 32, height: 32)
-                }
-                BrandMark(kind: identity.mark, size: 12, tint: identity.accent)
-            }
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(usage.displayName).font(.system(size: CT.caption)).foregroundStyle(HP.text2).lineLimit(1)
-                Text(value)
+        let brand = ProviderIdentity.identity(for: usage.providerID)
+        let window = usage.needsSetup ? nil : usage.tightestWindow
+        let stale = !usage.needsSetup && usage.isStale(now: now)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                BrandMark(kind: brand.mark, size: 15, tint: brand.accent)
+                    .accessibilityHidden(true)
+                Text(usage.displayName)
+                    .font(.system(size: CT.title, weight: .medium)).foregroundStyle(HP.text)
+                Text(stale ? "Out of date" : caption(window))
+                    .font(.system(size: CT.caption)).foregroundStyle(stale ? HP.amber : HP.text3)
+                Spacer(minLength: 1)
+                Text(value(window))
                     .font(.system(size: CT.title, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(tightest?.isCritical == true || usage.needsSetup ? HP.amber : HP.text)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-                Text(caption).font(.system(size: 10.5)).foregroundStyle(HP.text3).lineLimit(1)
+                    .foregroundStyle(window?.isCritical == true || usage.needsSetup ? HP.amber : HP.text)
+                    .fixedSize()
             }
-            Spacer(minLength: 0)
+            .lineLimit(1)
+            if let window {
+                PlanMeter(window: window, color: brand.accent)
+                    .opacity(stale ? 0.55 : 1)
+            }
         }
-        .padding(.horizontal, 10).padding(.vertical, 9)
+        .padding(.horizontal, 2).padding(.vertical, 6)
+        .frame(minHeight: 34)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    private var value: String {
+    private func value(_ window: UsageWindow?) -> String {
         if usage.needsSetup { return "Set up" }
-        if let window = tightest {
+        if let window {
             return window.percent(mode).map { "\(Fmt.percent($0)) \(mode.unit)" } ?? "No reading"
         }
         if let balance = usage.balance { return Fmt.money(balance.amount, currency: balance.currency) }
         return "No reading"
     }
 
-    private var caption: String {
+    private func caption(_ window: UsageWindow?) -> String {
         if usage.needsSetup { return usage.detail ?? "Finish in Settings" }
-        if let window = tightest {
-            return [window.displayName, Fmt.remaining(to: window.resetsAt, now: now)]
-                .compactMap { $0 }.joined(separator: " \u{00B7} ")
+        if let window {
+            return [window.displayName, window.resetCaption(now: now)]
+                .compactMap { $0 }.joined(separator: " · ")
         }
         return usage.balance == nil ? (usage.detail ?? "") : "credit left"
     }
@@ -195,7 +201,7 @@ struct HomeMacTiles: View {
     var body: some View {
         HStack(spacing: 0) {
             if let snap = system.latest {
-                reading("CPU", "\(SysFmt.percent(snap.cpu.total))%") { nav.openDetail(.cpu) }
+                reading("CPU", "\(SysFmt.percent(snap.cpu.total))%", leading: 0) { nav.openDetail(.cpu) }
                 Divider().frame(height: 25)
                 reading("Memory", "\(SysFmt.percent(snap.memory.usedPercent))%",
                         tint: snap.memory.pressure == .normal ? HP.text : HP.pressure(snap.memory.pressure)) {
@@ -210,11 +216,10 @@ struct HomeMacTiles: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
         }
-        .padding(2)
-        .tile(radius: 12)
+        .padding(.horizontal, 2)
     }
 
-    private func reading(_ label: String, _ value: String, tint: Color = HP.text,
+    private func reading(_ label: String, _ value: String, tint: Color = HP.text, leading: CGFloat = 14,
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 3) {
@@ -222,7 +227,8 @@ struct HomeMacTiles: View {
                 Text(value).font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(tint).lineLimit(1)
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
+            .padding(.vertical, 3)
+            .padding(.leading, leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(RowButtonStyle())
@@ -267,12 +273,11 @@ struct HomeDesk: View {
         VStack(alignment: .leading, spacing: 0) {
             focusRow
             if clipboard.enabled, !clipboard.items.isEmpty {
-                Rectangle().fill(HP.stroke).frame(height: 1).padding(.horizontal, 6).padding(.vertical, 2)
+                CardRule().padding(.vertical, 2)
                 ClipboardRows(clipboard: clipboard, now: now, limit: 2)
             }
         }
-        .padding(4)
-        .tile(radius: 12)
+        .padding(.bottom, 4)
     }
 
     @ViewBuilder
@@ -288,7 +293,7 @@ struct HomeDesk: View {
                     Text(readout.caption).foregroundStyle(HP.text3)
                 }
                 .font(.system(size: CT.body))
-                .padding(.horizontal, 6).frame(height: 34)
+                .padding(.horizontal, 2).frame(height: 30)
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowButtonStyle())
@@ -304,7 +309,7 @@ struct HomeDesk: View {
                 }
                 chip(nil, help: "Start a stopwatch") { focus.start(minutes: nil, now: now) }
             }
-            .padding(.leading, 6).padding(.trailing, 2).frame(height: 34)
+            .padding(.horizontal, 2).frame(height: 30)
         }
     }
 
@@ -351,7 +356,7 @@ struct ClipboardRows: View {
                 }
                 .font(.system(size: CT.body, weight: .medium))
                 .foregroundStyle(HP.text2)
-                .padding(.horizontal, 6).frame(height: 30)
+                .padding(.horizontal, 2).frame(height: 30)
             }
             .buttonStyle(RowButtonStyle())
             if revealed {
@@ -401,9 +406,13 @@ struct CompactAITab: View {
     let now: Date
     let nav: SectionNav
 
+    let inspected: ProviderUsage?
+    let windowLabel: String?
+
     /// Providers in the store's order, then any provider with sessions but no
     /// usage reading (Codex running with usage switched off, say).
     private var groups: [String] {
+        if let inspected { return [inspected.providerID] }
         var ids = store.usages.map(\.providerID)
         for session in sessions where !ids.contains(session.providerID) {
             ids.append(session.providerID)
@@ -420,16 +429,15 @@ struct CompactAITab: View {
                 Button("Connect an account", action: nav.openSettings).buttonStyle(PillButtonStyle())
             }
             ForEach(groups, id: \.self) { id in
+                if id != groups.first { CardRule().padding(.vertical, 3) }
                 ProviderGroup(usage: store.usages.first { $0.providerID == id }, providerID: id,
                               sessions: sessions.filter { $0.providerID == id },
-                              history: history, now: now, nav: nav)
-            }
-            if store.usages.contains(where: { !$0.windows.isEmpty }) {
-                Text("Lighter arc estimates usage before the reset.")
-                    .font(.system(size: CT.caption)).foregroundStyle(HP.text3)
-                    .padding(.horizontal, 2)
+                              history: history, now: now, nav: nav,
+                              inspecting: inspected != nil, windowLabel: windowLabel)
             }
         }
+        .padding(.horizontal, 2)
+        .padding(.bottom, 7)
     }
 }
 
@@ -441,90 +449,103 @@ struct ProviderGroup: View {
     let now: Date
     let nav: SectionNav
     @Environment(\.usageDisplayMode) private var mode
+    let inspecting: Bool
+    let windowLabel: String?
     private var identity: ProviderIdentity { ProviderIdentity.identity(for: providerID) }
+    private var name: String { usage?.displayName ?? Fmt.humanize(key: providerID) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header
+        VStack(alignment: .leading, spacing: 5) {
+            if !inspecting {
+                if let usage {
+                    Button { nav.inspectUsage(providerID, usage.tightestWindow?.shortWindowLabel) } label: {
+                        header
+                    }
+                    .buttonStyle(RowButtonStyle())
+                    .help("Show \(name) details")
+                } else {
+                    header
+                }
+            }
             if let usage { usageBody(usage) }
             if !sessions.isEmpty {
-                VStack(spacing: 1) {
+                CardRule().padding(.vertical, 3)
+                if inspecting {
+                    Text("Sessions").font(.system(size: CT.title, weight: .semibold)).foregroundStyle(HP.text)
+                }
+                VStack(spacing: 0) {
                     ForEach(sessions) { session in
                         CardSessionRow(session: session, now: now) { nav.jump(session) }
                     }
                 }
-                .padding(.leading, 4)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(HP.stroke).frame(width: 1.5).padding(.vertical, 4)
-                }
-                .padding(.leading, 8)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 10)
-        .padding(.bottom, sessions.isEmpty ? 10 : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .tile(radius: 14)
     }
 
     private var header: some View {
         HStack(spacing: 7) {
-            BrandMark(kind: identity.mark, size: 14, tint: identity.accent).accessibilityHidden(true)
-            Text(usage?.displayName ?? Fmt.humanize(key: providerID))
-                .font(.system(size: CT.title, weight: .semibold)).foregroundStyle(HP.text)
+            BrandMark(kind: identity.mark, size: 17, tint: identity.accent).accessibilityHidden(true)
+            Text(name).font(.system(size: 15, weight: .semibold)).foregroundStyle(HP.text)
             if let plan = usage.flatMap({ $0.plan ?? (status($0) == nil ? $0.detail : nil) }) {
                 Text(plan).font(.system(size: CT.caption)).foregroundStyle(HP.text3).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if let usage, usage.windows.isEmpty, let balance = usage.balance {
-                Text(Fmt.money(balance.amount, currency: balance.currency))
-                    .font(.system(size: CT.body, weight: .semibold)).monospacedDigit().foregroundStyle(HP.text)
-                Text("credit left").font(.system(size: CT.caption)).foregroundStyle(HP.text3)
+            if let usage {
+                if !usage.windows.isEmpty && !usage.isStale(now: now) && !usage.needsSetup {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.system(size: 12)).foregroundStyle(HP.text2)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(HP.text3)
             }
         }
-        .padding(.horizontal, 4)
+        .frame(minHeight: 25)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private func usageBody(_ usage: ProviderUsage) -> some View {
-        let readings = usage.windows.map {
-            WindowReading(window: $0, providerID: usage.providerID, history: history, now: now, mode: mode)
-        }
-        if !readings.isEmpty {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
-                ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
-                    windowChip(reading)
+        let selected = usage.windows.first { $0.shortWindowLabel == windowLabel } ?? usage.tightestWindow
+        let stale = usage.isStale(now: now) || usage.needsSetup
+        VStack(spacing: 1) {
+            ForEach(Array(usage.windows.enumerated()), id: \.offset) { _, window in
+                let reading = WindowReading(window: window, providerID: providerID, history: history,
+                                            now: now, mode: mode)
+                PlanWindowRow(reading: reading, color: identity.accent, now: now, stale: stale,
+                              selected: inspecting && !stale && window == selected) {
+                    nav.inspectUsage(providerID, window.shortWindowLabel)
                 }
             }
         }
-        if !usage.windows.isEmpty, let balance = usage.balance {
-            Text("\(Fmt.money(balance.amount, currency: balance.currency)) credit left")
-                .font(.system(size: CT.caption)).foregroundStyle(HP.text2).padding(.horizontal, 4)
-        }
-        ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
-            if reading.alarming && !usage.isStale(now: now) {
-                Text("\(reading.window.displayName): \(reading.compact)")
-                    .font(.system(size: CT.caption, weight: .medium)).foregroundStyle(HP.amber)
-                    .padding(.horizontal, 4)
+        if let balance = usage.balance {
+            HStack {
+                Text("Credit left").foregroundStyle(HP.text2)
+                Spacer()
+                Text(Fmt.money(balance.amount, currency: balance.currency))
+                    .fontWeight(.semibold).monospacedDigit().foregroundStyle(HP.text)
             }
+            .font(.system(size: CT.title))
         }
         if let status = status(usage) {
             Text(status).font(.system(size: CT.caption))
-                .foregroundStyle(usage.needsSetup || usage.isStale(now: now) ? HP.amber : HP.text2)
+                .foregroundStyle(stale ? HP.amber : HP.text2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
         }
         if usage.needsSetup {
             Button(usage.providerID == "claude" ? "Sign in with Claude Code" : "Open Settings",
                    action: usage.providerID == "claude" ? nav.signInClaude : nav.openSettings)
                 .buttonStyle(PillButtonStyle(compact: true))
-                .padding(.horizontal, 4)
         }
         if !usage.extras.isEmpty {
-            Text(usage.extras.joined(separator: " \u{00B7} "))
+            Text(usage.extras.joined(separator: " · "))
                 .font(.system(size: CT.caption)).foregroundStyle(HP.text2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
+        }
+        if inspecting, let selected, !stale {
+            CardRule().padding(.vertical, 3)
+            PlanActivity(window: selected, providerID: providerID, history: history, now: now)
+                .id(selected.shortWindowLabel)
         }
     }
 
@@ -535,30 +556,6 @@ struct ProviderGroup: View {
         guard usage.needsSetup || usage.isStale(now: now) || (usage.windows.isEmpty && usage.balance == nil)
         else { return nil }
         return usage.freshnessCaption(now: now)
-    }
-
-    private func windowChip(_ reading: WindowReading) -> some View {
-        let window = reading.window
-        let percent = window.percent(mode).map { Fmt.percent($0) } ?? "\u{2014}"
-        let reset = Fmt.remaining(to: window.resetsAt, now: now)
-        return HStack(spacing: 8) {
-            ForecastRing(share: reading.share, projected: reading.projected, isCritical: window.isCritical,
-                         color: identity.accent, size: 20, lineWidth: 2.6)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(window.displayName).font(.system(size: 10.5)).foregroundStyle(HP.text3).lineLimit(1)
-                Text([percent, reset].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                    .font(.system(size: CT.body, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(window.isCritical ? HP.amber : HP.text)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 9).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(HP.tile))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(window.displayName), \(percent) \(mode.unit)"
-                            + (reset.map { ", resets in \($0)" } ?? ""))
     }
 }
 
@@ -579,7 +576,6 @@ struct CardSessionRow: View {
             Group {
                 if live { liveRow } else { quietRow }
             }
-            .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle())
@@ -591,20 +587,20 @@ struct CardSessionRow: View {
     private var liveRow: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(HP.text)
+                Text(session.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(HP.text)
                     .lineLimit(1)
                 detail
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 4) {
-                StatusCapsule(word: AgentStatus.word(session), dot: dotColor, text: wordColor)
+                SessionStatusLabel(word: AgentStatus.word(session), dot: dotColor, text: wordColor)
                 Text(contextCaption).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(HP.text3)
                     .lineLimit(1)
             }
             .fixedSize()
         }
-        .padding(.vertical, 7)
-        .frame(minHeight: 50)
+        .padding(.vertical, 5)
+        .frame(minHeight: 44)
     }
 
     private var quietRow: some View {
@@ -615,7 +611,7 @@ struct CardSessionRow: View {
                     .compactMap { $0 }.joined(separator: " \u{00B7} "))
                 .font(.system(size: 10.5)).foregroundStyle(HP.text3).lineLimit(1).fixedSize()
         }
-        .frame(minHeight: 32)
+        .frame(minHeight: 28)
     }
 
     @ViewBuilder
@@ -664,9 +660,8 @@ struct CardSessionRow: View {
     }
 }
 
-/// A status word on a tint of its own colour. Only live states get one;
-/// quiet states stay plain text, so the eye goes to what is moving.
-struct StatusCapsule: View {
+/// The dot and word keep the state readable without a row of badges.
+struct SessionStatusLabel: View {
     let word: String
     let dot: Color
     let text: Color
@@ -676,11 +671,8 @@ struct StatusCapsule: View {
             Circle().fill(dot).frame(width: 5, height: 5)
             Text(word)
         }
-        .font(.system(size: CT.caption, weight: .semibold))
+        .font(.system(size: CT.caption, weight: .medium))
         .foregroundStyle(text)
-        .padding(.horizontal, 7)
-        .frame(height: 18)
-        .background(Capsule(style: .continuous).fill(dot.opacity(0.14)))
     }
 }
 
@@ -699,7 +691,7 @@ struct CompactDesk: View {
             PopoverFocusSection(focus: focus, now: now)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Kicker(text: "Clipboard")
+                    Text("Clipboard").font(.system(size: CT.title, weight: .semibold)).foregroundStyle(HP.text)
                     Spacer(minLength: 4)
                     Text(clipboard.enabled ? "memory only" : "off")
                         .font(.system(size: CT.caption)).foregroundStyle(HP.text3)
@@ -715,12 +707,11 @@ struct CompactDesk: View {
                         ClipboardRows(clipboard: clipboard, now: now)
                     }
                 }
-                .padding(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .tile(radius: 12)
             }
             BackpackDiscoveryRow(backpack: backpack, action: nav.openBackpack)
         }
+        .padding(.bottom, 9)
     }
 }
 

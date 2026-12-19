@@ -601,21 +601,23 @@ enum Snapshot {
         let alert = LiveActivity(icon: .brand("codex"), leading: "Refactor upload…", trailing: "needs approval",
                                  tint: .white, trailingTint: HP.amber, dot: true, key: "need-demo")
 
-        func pages(_ page: PanelPage) -> PopoverPageModel {
+        func pages(_ page: PanelPage, provider: String? = nil) -> PopoverPageModel {
             let model = PopoverPageModel()
             model.page = page
+            if let provider { model.inspectUsage(provider, windowLabel: nil) }
             return model
         }
         func rail(_ phase: RailState.Phase, side: HotchPrefs.EdgeSide = .right,
                   page: PanelPage = .home, hovering: Bool = false,
-                  style: HotchPrefs.RailStyle = .detailed, clock: Bool = true) -> some View {
+                  style: HotchPrefs.RailStyle = .detailed, clock: Bool = true,
+                  chosen: [RailSlotPolicy.Target] = Snapshot.demoReadouts) -> some View {
             let state = RailState()
             state.phase = phase
             state.side = side
             state.hovering = hovering
             state.style = style
             var policy = RailSlotPolicy()
-            policy.update(chosen: Snapshot.demoReadouts, focusClock: clock, focusActive: focus.isRunning,
+            policy.update(chosen: chosen, focusClock: clock, focusActive: focus.isRunning,
                           expanded: phase == .expanded)
             state.readouts = policy.targets
             if phase == .alert { state.alert = alert }
@@ -630,9 +632,9 @@ enum Snapshot {
                              onSize: { _ in }, onDrag: { _ in }, onTap: {})
         }
         func card(_ page: PanelPage, menuBar: Bool = false, offer: AppUpdater.Offer? = nil,
-                  focus: FocusStore? = nil) -> some View {
+                  focus: FocusStore? = nil, provider: String? = nil) -> some View {
             CompactCard(store: store, sessionStore: sessions, clipboard: clipboard, focus: focus ?? runningFocus,
-                        pages: pages(page), system: system, backpack: BackpackManager.shared, now: Date(),
+                        pages: pages(page, provider: provider), system: system, backpack: BackpackManager.shared, now: Date(),
                         history: history, showsTabs: true, showsAppButtons: menuBar, scrollable: false,
                         renderedOffer: offer)
                 .background(GlassBackground(radius: CardMetrics.radius))
@@ -670,9 +672,13 @@ enum Snapshot {
                                                           height: RailController.tabSize.height)))
         write("open-home", open(.home))
         write("open-ai", open(.ai))
+        for usage in store.usages {
+            write("card-\(usage.providerID)", card(.home, provider: usage.providerID))
+        }
         write("open-mac", open(.mac))
         write("open-desk", open(.desk))
         write("tab-left", rail(.collapsed, side: .left).frame(width: RailController.tabSize.width, height: RailController.tabSize.height))
+        write("tab-left-open", rail(.expanded, side: .left))
         write("open-left", HStack(alignment: .top, spacing: RailGeometry.cardGap) {
             rail(.expanded, side: .left).frame(width: RailController.tabSize.width, height: RailController.tabSize.height)
             card(.home)
@@ -689,19 +695,31 @@ enum Snapshot {
         write("menubar-card-restart", card(.home, menuBar: true, offer: .ready(version: "2.5.1")))
         write("bottom", rail(.collapsed, side: .bottom).frame(width: RailController.barSize.width, height: RailController.barSize.height))
         write("bottom-open", rail(.expanded, side: .bottom).frame(width: RailController.barOpenSize.width, height: RailController.barOpenSize.height))
+        let label = DockLabelState()
+        label.alert = alert
+        label.visible = true
+        write("alert-label", DockLabelView(state: label))
         write("bottom-alert", VStack(spacing: 6) {
-            DockLabelView(state: {
-                let label = DockLabelState()
-                label.alert = alert
-                label.visible = true
-                return label
-            }())
+            DockLabelView(state: label)
             rail(.alert, side: .bottom).frame(width: RailController.barSize.width, height: RailController.barSize.height)
         })
         write("pill", float(.pill).frame(height: 34))
         write("pill-alert", float(.pill, alerting: true).frame(height: 64))
         write("orb", float(.orb).frame(height: 50))
         write("orb-alert", float(.orb, alerting: true).frame(height: 50))
+        // Render the real one- and two-provider silhouettes with the optional
+        // clock replacement off, so the last provider stays visible.
+        let providers: [RailSlotPolicy.Target] = [.provider("claude"), .provider("codex")]
+        for (name, targets) in [("claude", Array(providers.prefix(1))), ("providers", providers)] {
+            RailGeometry.count = targets.count
+            write("tab-\(name)", rail(.collapsed, clock: false, chosen: targets))
+            write("tab-left-\(name)", rail(.collapsed, side: .left, clock: false, chosen: targets))
+            write("bottom-\(name)", rail(.collapsed, side: .bottom, clock: false, chosen: targets))
+            write("tab-\(name)-open", rail(.expanded, clock: false, chosen: targets))
+            write("tab-left-\(name)-open", rail(.expanded, side: .left, clock: false, chosen: targets))
+            write("bottom-\(name)-open", rail(.expanded, side: .bottom, clock: false, chosen: targets))
+        }
+        RailGeometry.count = demoReadouts.count
         print("parts written to \(directory)")
         exit(0)
     }
@@ -1396,38 +1414,30 @@ enum Snapshot {
         lastLength: .minutes(30))
     }
 
-    /// History that exercises every forecast verdict against `demoUsages`:
-    /// Claude's session window climbs fast enough to hit the cap *before* its
-    /// reset (the amber line the page exists for), Codex's session window is
-    /// flat (no burn), and the weekly windows drift up slowly. Values end where
-    /// the demo usages stand so the two pages agree with each other.
+    /// The session is on track, the weekly window is quiet and the Codex
+    /// week is forecast to run out early. The last values match demoUsages.
     static func seedDemoHistory(into history: UsageHistoryStore, now: Date = Date()) {
-        func ramp(hours: Double, step: TimeInterval, from: Double, to: Double,
-                  wobble: Double = 0.6) -> [UsageSample] {
-            let start = now.addingTimeInterval(-hours * 3600)
-            var out: [UsageSample] = []
-            var t = start
-            var index = 0.0
-            let total = hours * 3600 / step
-            while t <= now {
-                let progress = index / max(1, total)
-                let value = from + (to - from) * progress
-                    + wobble * sin(index * 1.7)
-                out.append(UsageSample(time: t, consumedPercent: min(100, max(0, value))))
-                t = t.addingTimeInterval(step)
-                index += 1
+        // Distinct bursts separated by idle stretches, as in a working day.
+        func samples(start: Double, changes: [Double]) -> [UsageSample] {
+            var used = start
+            return ([0] + changes).enumerated().map { index, delta in
+                used += delta
+                let time = now.addingTimeInterval(Double(index - changes.count) * 300)
+                return UsageSample(time: time, consumedPercent: used)
             }
-            return out
         }
-
-        // Claude session: a steady ~4%/hr that lands well inside the reset.
         history.seed(providerID: "claude", windowLabel: "5h",
-                     samples: ramp(hours: 1.5, step: 120, from: 57, to: 63, wobble: 0.3))
+                     samples: samples(start: 57, changes: [
+                        0, 0.2, 0.5, 1.1, 0.7, 0.2, 0, 0, 0.4, 0, 0, 0.2, 0.6, 0.4, 0.9, 0.5, 0, 0.3
+                     ]))
         history.seed(providerID: "claude", windowLabel: "7d",
-                     samples: ramp(hours: 1.5, step: 120, from: 40.2, to: 41, wobble: 0.1))
-        // Codex week: a heavy afternoon, ~1.2%/hr over four days runs out first.
+                     samples: samples(start: 40.2, changes: [
+                        0, 0, 0, 0.2, 0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, 0.2, 0.1, 0, 0
+                     ]))
         history.seed(providerID: "codex", windowLabel: "7d",
-                     samples: ramp(hours: 1.5, step: 120, from: 56.2, to: 58, wobble: 0.1))
+                     samples: samples(start: 56.2, changes: [
+                        0, 0, 0.1, 0, 0, 0, 0.2, 0.5, 0.3, 0, 0, 0.2, 0.1, 0, 0, 0.1, 0.2, 0.1
+                     ]))
     }
 }
 

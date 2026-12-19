@@ -1,6 +1,6 @@
 APP_NAME    := Hotch
 BUNDLE_ID   := com.hojaejung.hotch
-VERSION     := 2.6.1
+VERSION     := 2.7.0
 AUTHOR      := Hojae Jung
 EMAIL       := hello@hotherside.com
 BUILD_DIR   := build
@@ -744,6 +744,7 @@ check-card-motion: build
 .PHONY: check
 check: check-version build
 	"$(BIN)" --check-rail
+	"$(BIN)" --check-plan-usage
 	"$(BIN)" --check-session-handoff
 	"$(BIN)" --check-session-steps
 	"$(BIN)" --check-welcome

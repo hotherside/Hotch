@@ -31,8 +31,17 @@ struct HotchMoreSettings: View {
                     .fixedSize()
                 }
                 .padding(.top, 8)
+                Picker("Appearance", selection: $prefs.railFinish) {
+                    ForEach(HotchPrefs.RailFinish.allCases, id: \.self) { finish in
+                        Text(finish.label).tag(finish)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .font(.system(size: 12))
+                .padding(.top, 8)
+                .help("White and Black are solid. Liquid Glass follows your Mac’s appearance.")
                 if prefs.edgeSide != .bottom {
-                    Picker("Appearance", selection: $prefs.railStyle) {
+                    Picker("Tab style", selection: $prefs.railStyle) {
                         ForEach(HotchPrefs.RailStyle.allCases, id: \.self) { style in
                             Text(style.label).tag(style)
                         }

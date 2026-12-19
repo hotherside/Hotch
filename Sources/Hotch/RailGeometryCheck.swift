@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import SwiftUI
 
 /// `--check-rail`: verifies the boundary cases behind jumping targets and
 /// cards, without opening windows or changing the user's saved rail position.
@@ -52,10 +53,46 @@ enum RailGeometryCheck {
         policy.update(chosen: [claude, .sessions], focusClock: true, focusActive: false, expanded: false)
         check("closing applies the new choice", policy.targets == [claude, .sessions])
 
+        for dock in [false, true] {
+            let zero = RailDial(share: 0, bottom: dock)
+            let full = RailDial(share: 1, bottom: dock)
+            check("open dial: zero and full are distinct", zero.end == 130 && full.end == 410 &&
+                  zero.marker != nil && full.marker != nil && zero.marker != full.marker)
+            check("open dial: unknown readings have no marker", [nil, .nan, .infinity].allSatisfy {
+                RailDial(share: $0, bottom: dock).marker == nil
+            })
+            check("open dial: bounded whole percents", RailDial(share: -1, bottom: dock).fraction == 0 &&
+                  RailDial(share: 1.4, bottom: dock).fraction == 1 &&
+                  RailDial(share: 0.374, bottom: dock).fraction == 0.37)
+            check("open dial: enlarged marker stays clear of the icon and inside its slot", (0...100).allSatisfy {
+                guard let p = RailDial(share: Double($0) / 100, bottom: dock).marker else { return false }
+                return abs(p.x) + 3.5 < RailGeometry.width / 2 && p.y - 3.5 > (dock ? -15.5 : -19)
+                    && hypot(p.x, p.y) - 3.5 > 8
+            })
+        }
         let saved = RailGeometry.count
         defer { RailGeometry.count = saved }
         for count in 1...RailGeometry.maxCount {
             RailGeometry.count = count
+            let bounds = CGRect(x: 0, y: 0, width: RailGeometry.width, height: RailGeometry.height)
+            for lift: CGFloat in [0, 0.5, 1, 1.1] {
+                let right = EdgeTabShape(right: true, taper: RailGeometry.taper, lift: lift).path(in: bounds)
+                let left = EdgeTabShape(right: false, taper: RailGeometry.taper, lift: lift).path(in: bounds)
+                // Compare every Bézier control point. Sampling a vertical line
+                // with Path.contains depends on OS-specific edge rounding.
+                let label = "\(count) readouts at lift \(lift)"
+                var mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: bounds.width, ty: 0)
+                let reflected = right.cgPath.copy(using: &mirror)
+                check("\(label): shoulders are mirror images", reflected == left.cgPath)
+                // The one-point overhang closes the glass outside the screen.
+                check("\(label): right edge stays fixed", right.cgPath.boundingBox ==
+                      CGRect(x: 0, y: 0, width: bounds.width + 1, height: bounds.height))
+                check("\(label): left edge stays fixed", left.cgPath.boundingBox ==
+                      CGRect(x: -1, y: 0, width: bounds.width + 1, height: bounds.height))
+            }
+            check("\(count) readouts: alerts follow centred Dock readings",
+                  RailGeometry.center(0, bottom: true) + RailGeometry.center(count - 1, bottom: true)
+                    == RailGeometry.bottomWidth)
             check("\(count) readouts: the side footprint keeps equal room around them",
                   RailGeometry.height == RailGeometry.endInset * 2 + CGFloat(count) * RailGeometry.slot)
             for bottom in [false, true] {

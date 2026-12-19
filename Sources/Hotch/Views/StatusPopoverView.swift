@@ -69,6 +69,23 @@ struct MeterBar: View {
 final class PopoverPageModel: ObservableObject {
     @Published var page: PanelPage = .home
     @Published var macDetail: SystemDetailKind?
+    struct UsageDetail {
+        let providerID: String
+        let windowLabel: String?
+        let origin: PanelPage
+    }
+    @Published var usageDetail: UsageDetail?
+
+    func inspectUsage(_ providerID: String, windowLabel: String?) {
+        withAnimation(HMotion.detail) {
+            usageDetail = UsageDetail(providerID: providerID, windowLabel: windowLabel,
+                                      origin: usageDetail?.origin ?? page)
+            page = .ai
+            macDetail = nil
+            backpackCard = false
+        }
+    }
+
     @Published var backpackCard = false
     /// Set by the status item while the popover is on screen; the content
     /// is only rendered then.
@@ -82,6 +99,7 @@ final class PopoverPageModel: ObservableObject {
 
     func select(_ target: PanelPage) {
         withAnimation(HMotion.section) {
+            usageDetail = nil
             page = target
             macDetail = nil
             backpackCard = false
