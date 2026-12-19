@@ -49,6 +49,9 @@ if npArguments.contains("--diag-full") {
 if npArguments.contains("--diag") {
     Diagnostics.runBlockingAndExit(full: false)
 }
+if npArguments.contains("--check-plan-usage") {
+    MainActor.assumeIsolated { PlanUsageCheck.runBlockingAndExit() }
+}
 if npArguments.contains("--check-rail") {
     RailGeometryCheck.runBlockingAndExit()
 }
@@ -239,9 +242,12 @@ if npArguments.contains("--snapshot") {
 }
 
 // Films the real edge tab and card on demo data, offscreen, for the README.
-if npArguments.contains("--render-tour") {
+if npArguments.contains("--render-tour") || npArguments.contains("--render-placements") {
     MainActor.assumeIsolated {
-        TourFilm.runAndExit(directory: npValue(after: "--render-tour", default: "build/tour"))
+        let placements = npArguments.contains("--render-placements")
+        TourFilm.runAndExit(directory: npValue(after: placements ? "--render-placements" : "--render-tour",
+                                               default: placements ? "build/placements" : "build/tour"),
+                            placements: placements)
     }
 }
 

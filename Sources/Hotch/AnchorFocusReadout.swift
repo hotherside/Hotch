@@ -38,7 +38,7 @@ struct AnchorFocusReadout: View {
                     VStack(spacing: 1) {
                         Image(systemName: symbol)
                             .font(.system(size: 12, weight: .semibold))
-                        Text(time.value).font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        Text(time.value).font(.system(size: 11, weight: .medium))
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)

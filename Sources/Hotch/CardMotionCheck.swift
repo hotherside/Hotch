@@ -85,7 +85,7 @@ enum CardMotionCheck {
             strips.append((name, frames))
         }
 
-        print("Mac detail and Backpack")
+        print("Usage detail, Mac detail and Backpack")
         detours(card: card, deps: deps)
 
         print("rapid switching")
@@ -150,10 +150,14 @@ enum CardMotionCheck {
         return all
     }
 
-    /// The two places a page opens something in place of itself.
+    /// Details replace the current page and resize its window in place.
     private static func detours(card: CardPanelController, deps: CardDeps) {
         let pages = deps.pages
         let moves: [(String, PanelPage, () -> Void)] = [
+            ("Home → Claude", .home, { pages.inspectUsage("claude", windowLabel: "5h") }),
+            ("Claude → Home", .ai, { pages.select(.home) }),
+            ("AI → Codex", .ai, { pages.inspectUsage("codex", windowLabel: "7d") }),
+            ("Codex → AI", .ai, { pages.select(.ai) }),
             ("Mac \u{2192} CPU detail", .mac, { withAnimation(HMotion.detail) { pages.macDetail = .cpu } }),
             ("CPU detail \u{2192} Mac", .mac, { withAnimation(HMotion.detail) { pages.macDetail = nil } }),
             ("Desk \u{2192} Backpack", .desk, { withAnimation(HMotion.section) { pages.backpackCard = true } }),
@@ -448,6 +452,25 @@ enum CardMotionCheck {
         script.point = away
         wait(2.2)
         check("alert: folds back to the tab", rail.state.phase == .collapsed)
+        for side in [HotchPrefs.EdgeSide.left, .bottom] {
+            script.point = CGPoint(x: -10_000, y: -10_000)
+            prefs.edgeSide = side
+            prefs.bottomOffset = 0.5
+            rail.refreshPlacement()
+            wait(0.65)
+            let initial = rail.panel.frame
+            script.point = CGPoint(x: initial.midX, y: initial.midY)
+            wait(0.12)
+            check("\(side): hover starts without moving the readouts",
+                  rail.state.hovering && !open && rail.panel.frame == initial)
+            wait(0.55)
+            let gap = side == .bottom ? card.frame.minY - initial.maxY : card.frame.minX - initial.maxX
+            check("\(side): the card opens clear of the fixed rail",
+                  open && gap >= RailGeometry.cardGap - 1 && rail.panel.frame == initial)
+            script.point = CGPoint(x: -10_000, y: -10_000)
+            wait(0.65)
+            check("\(side): leaving restores the same footprint", !open && rail.panel.frame == initial)
+        }
         rail.stop()
         wait(0.3)
     }

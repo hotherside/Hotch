@@ -16,6 +16,12 @@ Hotch is a Swift Package that builds a menu-bar macOS app and a small helper exe
 
 The app reads provider credentials or local client status from the current user's machine. Claude usage is requested from Claude Code's local interface; Codex usage and thread metadata are read through the installed Codex app-server and local session files. Grok, Kimi, and DeepSeek use vendor account APIs when configured. These paths provide account usage or billing data; they do not submit prompts for inference. Session files can contain conversation content, so parsers should extract only the fields the UI needs and must not transmit transcript text.
 
+The edge, floating and menu bar cards use `CompactCard`. Home and the edge tab show each provider's most consumed window. Selecting a provider on Home or a window on AI opens the provider detail. Selecting another window switches the chart while preserving the return destination. Reselecting AI shows all providers.
+
+The detailed edge tab keeps its 40-point width on hover. The side shoulders and Dock corner radii ease on hover within fixed bounds. Each percentage uses a 280° open dial with an endpoint dot. The dot and the reading stay aligned as the contour changes. Reduce Motion keeps both contours still. Run `--render-placements <directory>` with demo data to review the right edge, left edge and Dock in sequence.
+
+The usage bars show the current reading in the selected direction. Forecasts use `WindowReading` and appear separately. The 90-minute chart uses only the existing local `UsageHistoryStore`. Each five-minute bar counts increases observed at sample time in percentage points. A drop greater than four points or a gap longer than ten minutes starts a new baseline. Small downward corrections must recover before they count as new usage. Missing samples leave a gap, while an observed zero draws a short line. Stale readings keep their age and hide forecasts and activity.
+
 System readings are sampled locally. Advanced sensor readings use undocumented Apple interfaces, so changes to those readers need care and real hardware review. Backpack mode crosses a privilege boundary: the app must be properly signed for the helper, the user approves the helper through macOS, and app/helper communication uses XPC. Keep helper behavior narrow and fail safely so normal sleep is restored if the app disappears.
 
 System sampling follows visible demand. Ordinary cards keep their live readings and histories, while process enumeration runs only for the Mac overview and CPU/memory details. Capabilities combine across clients so closing one view cannot disable another view's readings. Process CPU uses 100% for one logical core; whole-Mac CPU averages across all logical cores. Window sizing coalesces intrinsic-size callbacks and avoids repeating resize/shadow work when the measured size is unchanged.
@@ -27,6 +33,8 @@ Updates come from Sparkle and its appcast, the app's only request that is not to
 ## Checks
 
 `make check` is the repository's combined build and local validation entry point; `--check-updates` covers the update timing rules without a feed. `make helper-selftest` runs the helper's scripted state-machine check without issuing real power-management commands. CI can compile and run scripted checks, but physical Mac sensor behavior, signing prompts, and lid-close sleep behavior require manual validation on supported hardware.
+
+The plan usage checks run under `make check`. Run `make check-card-motion` in a logged-in Mac session to test the window transitions. To inspect native views with fictional readings, run `.build/release/Hotch --snapshot-parts build/parts --snapshot-dark --display-mode remaining`. The output includes Home, AI and the Claude and Codex details.
 
 ## Experimental Linux port
 

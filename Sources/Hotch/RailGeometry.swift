@@ -81,6 +81,26 @@ enum RailGeometry {
     }
 }
 
+/// Percentage dials open towards their labels. The marker and fill share
+/// the same rounded reading, so changing appearance never changes the value.
+struct RailDial {
+    static let start: Double = 130
+    static let sweep: Double = 280
+    let radius: CGFloat
+    let fraction: Double?
+    var end: Double { Self.start + (fraction ?? 0) * Self.sweep }
+    var marker: CGPoint? {
+        guard fraction != nil else { return nil }
+        let angle = end * .pi / 180
+        return CGPoint(x: cos(angle) * radius, y: sin(angle) * radius)
+    }
+
+    init(share: Double?, bottom: Bool) {
+        radius = bottom ? 11.65 : 13.35
+        fraction = share.flatMap { $0.isFinite ? (min(1, max(0, $0)) * 100).rounded() / 100 : nil }
+    }
+}
+
 /// The readouts Settings chose, in order. A running timer's clock takes the
 /// last slot while active, including when paused, so the tab never changes
 /// size for it. Once the card opens the readouts stay still until closing

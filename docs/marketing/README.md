@@ -8,8 +8,9 @@ Filmed from the real app's own windows with `Hotch --render-tour` (see [Showcase
 
 | File | What it is |
 |---|---|
-| `video/hotch-tour.mp4` | The full tour: a dark take, then a light one; 33 s, 1520 x 1200, 30 fps, silent |
-| `video/hotch-tour.gif` | The README cut: the dark take; 16 s, 960 px, 15 fps |
+| `video/hotch-tour.mp4` | The full tour: a dark take, then a light one; 37.8 s, 1520 x 1200, 30 fps, silent |
+| `video/hotch-tour.gif` | The README cut: the dark take; 18.9 s, 960 px, 15 fps |
+| `video/hotch-placements.gif` | The right edge, left edge and bar by an illustrative Dock, recorded with `--render-placements` on demo data |
 
 ## Screenshots and brand
 

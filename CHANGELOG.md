@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.0
+
+- **Open dials on the edge and by the Dock.** A small dot marks each percentage. The curves soften as you hover, while the numbers stay in place. Reduce Motion keeps the shape still.
+- **See where your plan stands.** Open Claude or Codex in the card to see each window’s usage and reset time. Estimates appear separately from the measured reading.
+- **Look back 90 minutes.** Select a plan window to see how much you used in five-minute intervals. Gaps in the readings stay blank, and a reset doesn’t count as new usage.
+
 ## 2.6.1
 
 - **One step to the card.** Hover over the side tab to open the card. Click to keep it open. The tab stays in place throughout.

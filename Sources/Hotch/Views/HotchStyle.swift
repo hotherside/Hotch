@@ -190,6 +190,13 @@ struct PillButtonStyle: ButtonStyle {
 
 // MARK: - Text helpers
 
+struct CardRule: View {
+    var body: some View {
+        Rectangle().fill(HP.track).frame(height: 0.5)
+            .accessibilityHidden(true)
+    }
+}
+
 struct Kicker: View {
     let text: String
     var color: Color = HP.text3
@@ -409,10 +416,10 @@ struct HotchTabBar: View {
                                 .minimumScaleFactor(0.9)
                         }
                     }
-                    .frame(width: iconsOnly ? 34 : (compact ? 54 : 70),
+                    .frame(width: iconsOnly ? 32 : (compact ? 54 : 70),
                            height: iconsOnly ? 28 : (compact ? 40 : 32))
                     .foregroundStyle(selected ? HP.text : HP.text2)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .background(RoundedRectangle(cornerRadius: iconsOnly ? 14 : 8, style: .continuous)
                         .fill(selected ? HP.pill : .clear))
                     .contentShape(RoundedRectangle(cornerRadius: 8))
                 }
@@ -424,8 +431,9 @@ struct HotchTabBar: View {
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(HP.tile))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(HP.stroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: iconsOnly ? 16 : 10, style: .continuous).fill(HP.tile))
+        .overlay(RoundedRectangle(cornerRadius: iconsOnly ? 16 : 10, style: .continuous)
+            .strokeBorder(HP.stroke, lineWidth: iconsOnly ? 0.5 : 1))
         .animation(HMotion.tab, value: selection)
         .animation(HMotion.tab, value: dimSelection)
         .accessibilityElement(children: .contain)
