@@ -477,39 +477,92 @@ enum CardMotionCheck {
             wait(0.65)
             check("\(side): leaving restores the same footprint", !open && rail.panel.frame == initial)
         }
-        check("hover enlargement is opt-in", !prefs.enlargeOnHover)
+        check("dial magnification is opt-in", !prefs.enlargeOnHover)
         prefs.enlargeOnHover = true
+        prefs.railFinish = .black
+        prefs.railFocusClock = false
+        prefs.railReadouts = [.claude, .codex, .memory, .cpu]
         for side in [HotchPrefs.EdgeSide.right, .left, .bottom] {
+            let bottom = side == .bottom
             script.point = CGPoint(x: -10_000, y: -10_000)
             prefs.edgeSide = side
             rail.refreshPlacement()
             wait(0.7)
-            // AppKit snaps the calculated fractional display offset to a
-            // physical pixel. Compare the two actual windows on that grid.
             let base = rail.panel.frame
             let target = rail.restingFrame
             check("\(side): starts at the requested position",
                   base.size == target.size && abs(base.minX - target.minX) < 1 && abs(base.minY - target.minY) < 1,
                   "window \(base), target \(target)")
-            script.point = CGPoint(x: base.midX, y: base.midY)
-            wait(0.68)
-            let grown = rail.panel.frame
-            let extra: CGFloat = side == .bottom || HMotion.reduceMotion ? 0 : 6
-            check("\(side): hover keeps the outside edge and vertical position",
-                  open && grown.width == base.width + extra && grown.height == base.height
-                  && grown.midY == base.midY && (side == .right ? grown.maxX == base.maxX : grown.minX == base.minX),
-                  "open \(open), window \(grown), resting \(base)")
-            let gap = side == .bottom ? card.frame.minY - grown.maxY
-                : side == .right ? grown.minX - card.frame.maxX : card.frame.minX - grown.maxX
-            check("\(side): the card clears the hover size", gap >= RailGeometry.cardGap - 1)
+            func dial(_ index: Int) -> CGPoint {
+                let center = RailGeometry.center(index, bottom: bottom)
+                return bottom ? CGPoint(x: base.minX + center, y: base.midY)
+                    : CGPoint(x: base.midX, y: base.maxY - center)
+            }
+            // Check the window AND its drawn outside pixels while it moves.
+            // Sampling only after settling would miss a transient bezel gap.
+            var stayedAttached = true
+            func observe(_ duration: TimeInterval) {
+                let deadline = Date().addingTimeInterval(duration)
+                repeat {
+                    wait(0.012)
+                    stayedAttached = stayedAttached && rail.panel.frame == base
+                    if !bottom { stayedAttached = stayedAttached && opaqueSeam(rail) }
+                } while Date() < deadline
+            }
+            script.point = dial(0)
+            observe(0.12)
+            check("\(side): first dial responds before the card opens",
+                  !open && rail.state.dialPosition == (HMotion.reduceMotion ? nil : 0))
+            observe(0.5)
+            let placed = card.frame
+            let gap = bottom ? placed.minY - base.maxY
+                : side == .right ? base.minX - placed.maxX : placed.minX - base.maxX
+            check("\(side): card clears the fixed tab", open && gap >= RailGeometry.cardGap - 1)
+            let last = rail.state.readouts.count - 1
+            for index in 0...last {
+                script.point = dial(index)
+                observe(0.1)
+                let expected: CGFloat? = HMotion.reduceMotion ? nil : CGFloat(index)
+                check("\(side): dial \(index) tracks the pointer independently of the open card",
+                      rail.state.dialPosition == expected && open && card.frame.origin == placed.origin)
+            }
+            script.point = CGPoint(x: placed.midX, y: placed.midY)
+            observe(0.28)
+            check("\(side): entering the card relaxes every dial", open && rail.state.dialPosition == nil)
+            script.point = dial(last)
+            observe(0.06)
+            script.point = dial(0)
+            observe(0.04)
             script.point = CGPoint(x: -10_000, y: -10_000)
-            wait(0.75)
-            check("\(side): leaving releases the extra width", !open && rail.panel.frame == base,
-                  "open \(open), window \(rail.panel.frame), resting \(base)")
+            observe(0.66)
+            check("\(side): rapid reversal and exit keep the tab attached throughout",
+                  stayedAttached && !open && rail.state.dialPosition == nil)
         }
+        prefs.edgeSide = .right
+        prefs.railStyle = .minimal
+        rail.refreshPlacement()
+        wait(0.7)
+        let handle = rail.panel.frame
+        script.point = CGPoint(x: handle.midX, y: handle.midY)
+        wait(0.5)
+        check("Minimal ignores saved dial magnification",
+              open && rail.state.dialPosition == nil && rail.panel.frame == handle)
+        script.point = away
+        wait(0.55)
+        prefs.railStyle = .detailed
         prefs.enlargeOnHover = false
         rail.stop()
         wait(0.3)
+    }
+
+    private static func opaqueSeam(_ rail: RailController) -> Bool {
+        guard let view = rail.panel.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let x = rail.state.side == .right ? rep.pixelsWide - 1 : 0
+        return (1...9).allSatisfy {
+            rep.colorAt(x: x, y: rep.pixelsHigh * $0 / 10)?.alphaComponent == 1
+        }
     }
 
     /// Change the live windows while the pointer keeps the card open. Sample

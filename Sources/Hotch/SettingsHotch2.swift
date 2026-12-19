@@ -53,15 +53,15 @@ struct HotchMoreSettings: View {
                     case .minimal: note("Hover over the handle to open the card. Click to keep it open.")
                     case .detailed:
                         note("See all readings. Hover to open the card and click to keep it open.")
-                        Toggle("Enlarge the tab on hover", isOn: $prefs.enlargeOnHover)
-                            .font(.system(size: 12))
-                            .padding(.top, 8)
-                            .help("Widens the tab while the card is open. Reduce Motion keeps it still.")
                     }
                 } else {
                     note("Hover to open the card and click to keep it open.")
                 }
                 if prefs.edgeSide == .bottom || prefs.railStyle == .detailed {
+                    Toggle("Magnify dials on hover", isOn: $prefs.enlargeOnHover)
+                        .font(.system(size: 12))
+                        .padding(.top, 8)
+                        .help("The dial under the pointer grows while the tab stays put. Reduce Motion keeps the dials still.")
                     Text("Show on the tab")
                         .font(.system(size: 12))
                         .padding(.top, 10)

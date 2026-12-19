@@ -25,6 +25,16 @@ enum RailGeometry {
         (bottom ? bottomInset : endInset) + slot * (CGFloat(index) + 0.5)
     }
 
+    /// Measure against the stationary slots, never the animated artwork.
+    /// The same physical point must keep its target as its neighbours move.
+    static func dialPosition(at point: CGPoint, in frame: CGRect, bottom: Bool, count: Int) -> CGFloat? {
+        guard count > 0, frame.contains(point) else { return nil }
+        let along = bottom ? point.x - frame.minX : frame.maxY - point.y
+        let index = (along - center(0, bottom: bottom)) / slot
+        guard index >= -0.5, index <= CGFloat(count) - 0.5 else { return nil }
+        return min(CGFloat(count - 1), max(0, index))
+    }
+
     /// Reserve the card's largest supported height once when opening, so all
     /// its sections share one attachment point even near the display edges.
     static func cardAttachment(rail: CGRect, visible: CGRect, side: Side, maximumHeight: CGFloat) -> CGFloat {
@@ -78,6 +88,30 @@ enum RailGeometry {
         let hull = Array(lower.dropLast()) + Array(upper.dropLast())
         guard hull.count >= 3 else { return false }
         return hull.indices.allSatisfy { cross(hull[$0], hull[($0 + 1) % hull.count], point) >= 0 }
+    }
+}
+
+/// A continuous lens over the fixed hit targets. The nearest reading grows
+/// most, adjacent readings make room, and distant readings retain their size.
+struct RailDialHover: Equatable {
+    var scale: CGFloat = 1
+    var offset: CGSize = .zero
+
+    init(index: Int, position: CGFloat?, bottom: Bool) {
+        guard let position else { return }
+        let distance = CGFloat(index) - position
+        // A small plateau keeps the dial steady over its central glyph.
+        let t = min(1, max(0, (abs(distance) - 0.16) / 1.02))
+        let weight = 1 - t * t * (3 - 2 * t)
+        let spread = sin(max(-1, min(1, distance)) * .pi / 2)
+        if bottom {
+            // Leave room for the marker above the dial in a 44pt Dock.
+            scale += 0.09 * weight
+            offset = CGSize(width: 1.9 * spread, height: 1.25 * weight)
+        } else {
+            scale += 0.16 * weight
+            offset.height = 3.6 * spread
+        }
     }
 }
 

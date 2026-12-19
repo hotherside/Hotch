@@ -413,12 +413,10 @@ final class RailState: ObservableObject {
     enum Phase: Equatable { case collapsed, expanded, alert }
     @Published var style: HotchPrefs.RailStyle = .detailed
     @Published var finish: HotchPrefs.RailFinish = .liquidGlass
-    @Published var enlarged = false
-    var size: CGSize {
-        var size = RailController.size(side: side, style: style)
-        if enlarged && !isMinimal && side != .bottom { size.width += 6 }
-        return size
-    }
+    @Published var magnifiesDials = false
+    /// Fractional slot under the pointer, independent of the card's phase.
+    @Published var dialPosition: CGFloat?
+    var size: CGSize { RailController.size(side: side, style: style) }
 
     var isMinimal: Bool { side != .bottom && style == .minimal }
     @Published var phase: Phase = .collapsed
@@ -429,8 +427,7 @@ final class RailState: ObservableObject {
     @Published var readouts = RailSlotPolicy().targets
     /// The pointer is over the tab (or pressing the edge beside it). Set from
     /// the same pointer watch that opens the card, so the two never disagree
-    /// and the tint cannot outlive the pointer the way a view's own hover
-    /// tracking can while its window resizes.
+    /// and entering the card can end magnification independently.
     @Published var hovering = false
 }
 
@@ -507,7 +504,6 @@ final class RailController {
     private var slotPolicy = RailSlotPolicy()
     private var focusObservation: AnyCancellable?
     private var readoutObservation: AnyCancellable?
-    private var trimWindow: DispatchWorkItem?
     /// Set by a click that closed the card: hovering waits for the pointer to
     /// leave the tab before it may open the card again.
     private var holdUntilExit = false
@@ -574,6 +570,10 @@ final class RailController {
     }
 
     private func refreshReadouts() {
+        if state.magnifiesDials != prefs.enlargeOnHover {
+            state.magnifiesDials = prefs.enlargeOnHover
+            if !state.magnifiesDials { state.dialPosition = nil }
+        }
         if state.finish != prefs.railFinish {
             let finish = prefs.railFinish
             panel.appearance = finish.appearance
@@ -586,16 +586,13 @@ final class RailController {
         if state.readouts != slotPolicy.targets { state.readouts = slotPolicy.targets }
         // One slot per readout: a new count changes the tab's length, so the
         // windows are resized in place, keeping its spot on the edge.
-        guard RailGeometry.count != state.readouts.count || state.style != prefs.railStyle else {
-            syncEnlargement()
-            return
-        }
+        guard RailGeometry.count != state.readouts.count || state.style != prefs.railStyle else { return }
         state.style = prefs.railStyle
         RailGeometry.count = state.readouts.count
         guard dragStart == nil, !landing else { return }
-        syncEnlargement()
+        state.dialPosition = nil
         panel.hasShadow = state.side == .bottom
-        panel.setFrame(activeFrame, display: true)
+        panel.setFrame(restingFrame, display: true)
         if state.phase == .alert { showLabel() }
         if state.phase == .expanded { card.reposition() }
         shadow.follow(for: 0.05)
@@ -650,31 +647,6 @@ final class RailController {
         frame(for: Self.size(side: state.side, style: state.style))
     }
 
-    private var activeFrame: CGRect { frame(for: state.size) }
-
-    /// The window makes room before the contour grows and gives it back
-    /// after the ease-out. An idle tab never covers a neighbouring scrollbar.
-    private func syncEnlargement() {
-        let grow = prefs.enlargeOnHover && !state.isMinimal && state.side != .bottom
-            && !landing && dragStart == nil && !holdUntilExit && !HMotion.reduceMotion
-            && (state.phase == .expanded || (state.phase == .collapsed && state.hovering))
-        guard grow != state.enlarged else { return }
-        trimWindow?.cancel()
-        state.enlarged = grow
-        guard !landing, dragStart == nil else { return }
-        if grow || HMotion.reduceMotion {
-            panel.setFrame(activeFrame, display: true)
-        } else {
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, !self.state.enlarged, self.dragStart == nil, !self.landing else { return }
-                self.panel.setFrame(self.restingFrame, display: true)
-            }
-            trimWindow = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
-        }
-        if card.isShown && state.phase == .expanded { card.reposition() }
-    }
-
     /// The alert's label, for the motion check's pointer.
     var alertLabelFrame: CGRect { label.frame }
 
@@ -703,8 +675,7 @@ final class RailController {
         card.hide()
         label.hide()
         panel.orderOut(nil)
-        trimWindow?.cancel()
-        state.enlarged = false
+        state.dialPosition = nil
         state.hovering = false
         holdUntilExit = false
         card.deps.system.setDemand(.idle, for: "rail")
@@ -728,7 +699,7 @@ final class RailController {
         }
         state.side = prefs.edgeSide
         panel.hasShadow = state.side == .bottom
-        panel.setFrame(activeFrame, display: true)
+        panel.setFrame(restingFrame, display: true)
         if state.phase == .alert { showLabel() }
         card.reposition()
         shadow.follow(for: 0.05)
@@ -740,6 +711,7 @@ final class RailController {
         insideSince = nil
         outsideSince = nil
         state.phase = phase
+        if phase != .expanded { state.dialPosition = nil }
         refreshReadouts()
         applyVisibility()
         showLabel()
@@ -776,7 +748,7 @@ final class RailController {
                   alignment: side == .bottom ? .bottom : (side == .right ? .topTrailing : .topLeading),
                   showsTabs: true, fromRail: true) { [weak self] size in
             guard let self, let visible = self.screen?.visibleFrame else { return CGRect(origin: .zero, size: size) }
-            let column = self.activeFrame
+            let column = self.restingFrame
             let attachment = RailGeometry.cardAttachment(rail: column, visible: visible, side: edge,
                                                          maximumHeight: CardMetrics.maxHeight)
             return RailGeometry.cardFrame(size: size, rail: column, visible: visible,
@@ -817,7 +789,6 @@ final class RailController {
     private func setHovering(_ over: Bool) {
         guard state.hovering != over else { return }
         state.hovering = over
-        syncEnlargement()
     }
 
     func toggle() {
@@ -826,6 +797,17 @@ final class RailController {
     }
 
     // MARK: Pointer
+
+    private func trackDials(at point: CGPoint) {
+        var position: CGFloat?
+        if state.magnifiesDials, !state.isMinimal, !holdUntilExit,
+           state.phase == .expanded || (state.phase == .collapsed && state.hovering),
+           !HMotion.reduceMotion {
+            position = RailGeometry.dialPosition(at: point, in: panel.frame, bottom: state.side == .bottom,
+                                                 count: state.readouts.count)
+        }
+        if position != state.dialPosition { state.dialPosition = position }
+    }
 
     private func tick() {
         guard !state.dragging, !landing, let screen else { return }
@@ -842,7 +824,7 @@ final class RailController {
             // Pushing the pointer against the screen edge beside the tab is
             // the quick gesture (the edge is an infinitely deep target);
             // resting on the tab's face opens it a beat later.
-            let tab = activeFrame
+            let tab = restingFrame
             let edge: CGRect
             switch state.side {
             case .right: edge = CGRect(x: screen.frame.maxX - 14, y: tab.minY - 4, width: 14, height: tab.height + 8)
@@ -860,6 +842,7 @@ final class RailController {
             let edgeHit = onEdge && (!state.isMinimal || tab.contains(point))
             let over = (edgeHit || onFace) && !onAlert
             setHovering(over)
+            trackDials(at: point)
             if holdUntilExit {
                 if !over { holdUntilExit = false }
                 insideSince = nil
@@ -875,9 +858,10 @@ final class RailController {
             }
         case .expanded:
             setHovering(false)
-            let inside = activeFrame.insetBy(dx: -8, dy: -10).contains(point)
+            trackDials(at: point)
+            let inside = restingFrame.insetBy(dx: -8, dy: -10).contains(point)
                 || (card.isShown && (card.frame.insetBy(dx: -10, dy: -10).contains(point)
-                    || RailGeometry.hoverBridgeContains(point, rail: activeFrame, card: card.frame)))
+                    || RailGeometry.hoverBridgeContains(point, rail: restingFrame, card: card.frame)))
             if inside || card.pinned || card.isEditing {
                 outsideSince = nil
             } else if let since = outsideSince {
@@ -910,7 +894,7 @@ final class RailController {
                                    width: size.width, height: size.height)
                 let grab = CGPoint(x: (mouse.x - shape.minX) / shape.width, y: (mouse.y - shape.minY) / shape.height)
                 dragStart = (grab, state.phase == .expanded, card.pinned)
-                syncEnlargement()
+                state.dialPosition = nil
                 setHovering(false)
                 removeClickMonitor()
                 card.hide()
@@ -959,7 +943,7 @@ final class RailController {
     /// on it or the card was opened from the keyboard; otherwise it folds.
     private func land(reopen: Bool, pinned: Bool) {
         landing = true
-        syncEnlargement()
+        state.dialPosition = nil
         let phase: RailState.Phase = reopen ? .expanded : .collapsed
         state.phase = phase
         panel.hasShadow = state.side == .bottom
@@ -1027,7 +1011,7 @@ final class RailController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let point = self.pointer.location()
-                if !self.activeFrame.contains(point) && !self.card.frame.contains(point) {
+                if !self.restingFrame.contains(point) && !self.card.frame.contains(point) {
                     self.collapse()
                 }
             }
@@ -1149,7 +1133,6 @@ struct RailView: View {
             if bottom { bar } else { tab }
         }
         .frame(width: size.width, height: size.height)
-        .animation(response, value: state.enlarged)
         .contentShape(Rectangle())
         // Simultaneous, so a drag can start on a section icon too: the whole
         // rail is the handle.
@@ -1219,12 +1202,12 @@ struct RailView: View {
                     Color.clear
                 } else if bottom {
                     HStack(spacing: 0) {
-                        ForEach(state.readouts, id: \.self) { readout($0) }
+                        dialReadouts
                     }
                     .padding(.horizontal, RailGeometry.bottomInset)
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(state.readouts, id: \.self) { readout($0) }
+                        dialReadouts
                     }
                     .padding(.vertical, RailGeometry.endInset)
                 }
@@ -1242,11 +1225,18 @@ struct RailView: View {
 
     private var readoutWidth: CGFloat { bottom ? RailGeometry.slot : RailGeometry.width }
 
-    private func readout(_ target: RailSlotPolicy.Target) -> some View {
-        sectionVisual(target)
-            .scaleEffect(state.enlarged ? 1.05 : 1)
-            .animation(response, value: state.enlarged)
-            .frame(width: readoutWidth, height: RailGeometry.slot)
+    private var dialReadouts: some View {
+        ForEach(Array(state.readouts.enumerated()), id: \.element) { index, target in
+            let lens = RailDialHover(index: index, position: state.dialPosition, bottom: bottom)
+            // Apply only drawing transforms. The button, glass, window, card
+            // attachment and hover bridge never resize or move with the lens.
+            sectionVisual(target)
+                .transaction { $0.animation = nil }
+                .scaleEffect(lens.scale)
+                .offset(lens.offset)
+                .animation(HMotion.reduceMotion ? nil : .smooth(duration: 0.17), value: lens)
+                .frame(width: readoutWidth, height: RailGeometry.slot)
+        }
     }
 
     private var summary: String {
@@ -1374,12 +1364,12 @@ struct RailView: View {
                 if dial.end > RailDial.start {
                     arc(to: dial.end).stroke(color, style: stroke)
                 }
-                // Only the diameter springs on hover. Sensor ticks always
-                // place the dot immediately and never animate at idle.
+                // Avoid a second pulse on all the dots when a single dial
+                // is being magnified. Sensor ticks move the dot immediately.
                 Circle().fill(color)
                     .frame(width: 5.3, height: 5.3)
                     .overlay { Circle().strokeBorder(Dynamic.color(dark: .black, light: .white), lineWidth: 0.55) }
-                    .scaleEffect(1 + 0.32 * lift)
+                    .scaleEffect(state.magnifiesDials ? 1 : 1 + 0.32 * lift)
                     .animation(response, value: engaged)
                     .offset(x: marker.x, y: marker.y)
             }

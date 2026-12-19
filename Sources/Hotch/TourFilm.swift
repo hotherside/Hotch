@@ -19,7 +19,7 @@ import UniformTypeIdentifiers
 /// one) and `hotch-tour.gif` (the dark take, 960 px wide, 15 fps), plus a
 /// PNG still of each take with the AI tab open.
 /// `--render-placements <directory>` instead films a short hover and alert
-/// at each edge, using one, two and four readings respectively.
+/// at each edge, including a sweep across the individual dials.
 @MainActor
 enum TourFilm {
     private final class Pointer {
@@ -157,7 +157,7 @@ enum TourFilm {
                 prefs.enlargeOnHover = true
                 prefs.railFinish = side == .right ? .black : side == .left ? .white : .liquidGlass
                 pointer.point = CGPoint(x: -10_000, y: -10_000)
-                prefs.railReadouts = side == .right ? [.claude] : side == .left
+                prefs.railReadouts = side == .right ? [.claude, .codex, .memory, .cpu] : side == .left
                     ? [.claude, .codex] : [.claude, .codex, .sessions, .memory]
                 prefs.railFocusClock = side == .bottom
                 prefs.edgeOffset = 0.18
@@ -224,16 +224,28 @@ enum TourFilm {
         let length: TimeInterval
         if let placement {
             let name = placement.rawValue
+            let bottom = placement == .bottom
+            func dial(_ index: Int) -> CGPoint {
+                let center = RailGeometry.center(index, bottom: bottom)
+                return bottom ? CGPoint(x: tab.minX + center, y: tab.midY - 5)
+                    : CGPoint(x: tab.midX + (placement == .right ? 10 : -10), y: tab.maxY - center + 5)
+            }
+            let last = rail.state.readouts.count - 1
             script = [
                 (0.2, .still(name + "-rest")),
-                (0.55, .glide(to: { face }, over: 0.55)),
-                (1.72, .glide(to: { CGPoint(x: card.frame.midX, y: card.frame.midY) }, over: 0.4)),
-                (2.3, .still(name + "-open")),
-                (2.65, .glide(to: { rest }, over: 0.45)),
-                (3.85, .alert),
-                (4.4, .still(name + "-alert")),
+                (0.55, .glide(to: { dial(0) }, over: 0.55)),
+                (1.52, .still(name + "-first")),
+                (1.67, .glide(to: { dial(1) }, over: 0.38)),
+                (2.26, .still(name + "-second")),
+                (2.4, .glide(to: { dial(last) }, over: 0.65)),
+                (3.28, .still(name + "-last")),
+                (3.42, .glide(to: { CGPoint(x: card.frame.midX, y: card.frame.midY) }, over: 0.4)),
+                (3.95, .still(name + "-open")),
+                (4.2, .glide(to: { rest }, over: 0.45)),
+                (5.45, .alert),
+                (6.0, .still(name + "-alert")),
             ]
-            length = 5.7
+            length = 7.3
         } else {
             script = [
                 (0.6, .glide(to: { face }, over: 0.6)),
