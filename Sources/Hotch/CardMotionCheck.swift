@@ -299,10 +299,7 @@ enum CardMotionCheck {
         var click: (() -> Void)?
     }
 
-    /// The real edge tab and its card, with a scripted pointer: the tint,
-    /// the dwell before opening, the delay before closing, a click keeping
-    /// the card, a second click closing it for good, a click elsewhere, and
-    /// an alert label that must not open the card.
+    /// Real panels and the actual pointer polling path, driven by a scripted mouse.
     private static func edgeTab(deps: CardDeps) {
         let script = Script()
         let card = CardPanelController(deps: deps)
@@ -314,33 +311,32 @@ enum CardMotionCheck {
         let prefs = HotchPrefs.shared
         check("side tab defaults to Detailed", prefs.railStyle == .detailed)
         check("upgrades keep Liquid Glass", prefs.railFinish == .liquidGlass)
-        check("dials default to Off with a 0.8 second pause",
-              prefs.dialMagnification == 0 && prefs.cardHoverDelay == 0.8)
+        check("new dials use normal size and visible magnification",
+              prefs.dialMagnification == RailLens.standardLevel && prefs.dialSize == RailLens.standardSize)
         if let defaults = HotchPrefs.defaultsOverride {
+            defaults.set(false, forKey: "enlargeOnHover")
+            check("an explicit Off stays off", HotchPrefs(defaults: defaults).dialMagnification == 0)
             defaults.set(true, forKey: "enlargeOnHover")
             let migrated = HotchPrefs(defaults: defaults)
-            check("an enabled 2.7.2 lens keeps its original strength",
-                  migrated.dialMagnification == RailDialHover.standardLevel)
+            check("older enabled magnification maps to the stronger standard lens",
+                  migrated.dialMagnification == RailLens.standardLevel)
+            migrated.dialSize = 8
             migrated.dialMagnification = 0
-            migrated.cardDelay = HotchPrefs.cardDelaySteps.upperBound
             let saved = HotchPrefs(defaults: defaults)
-            check("Off overrides the previous toggle and Click only survives a restart",
-                  saved.dialMagnification == 0 && saved.cardHoverDelay == nil)
-            defaults.set(99, forKey: "cardDelay")
-            defaults.set(-1, forKey: "dialMagnification")
-            defaults.set(false, forKey: "enlargeOnHover")
+            check("Size and Off survive a restart", saved.dialSize == 8 && saved.dialMagnification == 0)
+            defaults.set(-2, forKey: "dialSize")
+            defaults.set(99, forKey: "dialMagnification")
             let fallback = HotchPrefs(defaults: defaults)
             check("invalid slider values fall back to safe defaults",
-                  fallback.dialMagnification == 0 && fallback.cardHoverDelay == 0.8)
-            for key in ["cardDelay", "dialMagnification", "enlargeOnHover"] { defaults.removeObject(forKey: key) }
-
+                  fallback.dialSize == RailLens.standardSize && fallback.dialMagnification == RailLens.standardLevel)
+            for key in ["dialSize", "dialMagnification", "enlargeOnHover"] { defaults.removeObject(forKey: key) }
             defaults.set("unknown", forKey: "railFinish")
             check("unknown finish falls back to glass", HotchPrefs(defaults: defaults).railFinish == .liquidGlass)
             defaults.removeObject(forKey: "railFinish")
             defaults.set("compact", forKey: "railStyle")
             check("previous Compact settings open as Detailed", HotchPrefs(defaults: defaults).railStyle == .detailed)
         }
-        prefs.cardDelay = HotchPrefs.cardDelaySteps.lowerBound
+        prefs.dialMagnification = 0
         for style in HotchPrefs.RailStyle.allCases {
             prefs.railStyle = style
             _ = spin(card, for: 0.15)
@@ -352,17 +348,10 @@ enum CardMotionCheck {
             _ = spin(card, for: 0.1)
             check("\(style): a passing pointer leaves the tab alone", rail.state.phase == .collapsed)
             _ = spin(card, for: 0.6)
-            check("\(style): hover opens the card directly and leaves the tab fixed",
-                  rail.state.phase == .expanded && card.isShown && !card.pinned && rail.panel.frame == initial)
-            script.point = CGPoint(x: rest.minX - 500, y: rest.midY)
-            _ = spin(card, for: 0.5)
-            check("\(style): leaving restores the resting window",
-                  rail.state.phase == .collapsed && !card.isShown && rail.panel.frame == initial)
-            script.point = CGPoint(x: rest.maxX - 2, y: rest.midY)
-            _ = spin(card, for: 0.5)
+            check("\(style): hover never opens the card", !card.isShown && rail.state.phase == .collapsed)
             rail.tapped()
             _ = spin(card, for: 0.3)
-            check("\(style): click pins without moving the tab", card.isShown && card.pinned && rail.panel.frame == initial)
+            check("\(style): click opens without pinning", card.isShown && !card.pinned && rail.panel.frame == initial)
             rail.tapped()
             _ = spin(card, for: 0.55)
             check("\(style): second click stays closed", !card.isShown && rail.state.phase == .collapsed && rail.panel.frame == initial)
@@ -384,13 +373,17 @@ enum CardMotionCheck {
         script.point = face
         wait(0.1)
         check("hover: the whole tab tints at once", rail.state.hovering && rail.state.phase == .collapsed)
-        wait(0.35)
-        check("hover: a short rest opens the card, not kept", open && !card.pinned)
-        check("hover: the tint gives way to the open card", !rail.state.hovering)
-
+        wait(1.65)
+        check("a long hover never opens the card", !open)
+        rail.tapped()
+        wait(0.08)
+        check("click opens immediately", open && !card.pinned)
+        script.point = CGPoint(x: tab.minX - 4, y: tab.midY)
+        wait(0.45)
+        check("the gap leading to the card stays open", open)
         script.point = CGPoint(x: card.frame.midX, y: card.frame.midY)
         wait(0.6)
-        check("hover: moving onto the card keeps it open", open)
+        check("moving onto the card keeps it open", open)
         checkFinishes(rail, card: card)
 
         script.point = away
@@ -402,34 +395,21 @@ enum CardMotionCheck {
         guard let screen = rail.screen else { return check("edge tab: a display", false) }
         script.point = CGPoint(x: screen.frame.maxX - 2, y: tab.midY)
         wait(0.4)
-        check("pushing against the screen edge beside the tab opens it", open)
-        script.point = away
-        wait(0.6)
-        check("and leaving closes it", !open)
-
+        check("pushing against the screen edge does not bypass click-to-open", !open)
         script.point = face
         rail.tapped()
-        wait(0.05)
-        check("click: opens at once and keeps the card", open && card.pinned)
-        script.point = away
-        wait(0.8)
-        check("click: a kept card stays when the pointer leaves", open)
+        wait(0.2)
         script.point = CGPoint(x: card.frame.midX, y: card.frame.midY)
         script.click?()
         wait(0.1)
         check("click: clicking inside the card keeps it", open)
         script.point = away
         script.click?()
-        wait(0.4)
-        check("click: clicking elsewhere closes it", !open)
-
-        script.point = face
-        wait(0.45)
-        check("click after hover: hover opened it", open && !card.pinned)
-        rail.tapped()
-        script.point = away
-        wait(0.8)
-        check("click after hover: the click keeps it", open && card.pinned)
+        check("an outside click dismisses synchronously", !open)
+        wait(0.3)
+        rail.toggle()
+        wait(0.65)
+        check("the keyboard shortcut can still open away from the pointer", open && card.pinned)
 
         // A kept card, its tab switched while hung from the rail.
         deps.pages.select(.mac)
@@ -456,7 +436,9 @@ enum CardMotionCheck {
         check("second click: the tint leaves with the pointer", !rail.state.hovering)
         script.point = face
         wait(0.45)
-        check("second click: once left, hovering opens it again", open && !card.pinned)
+        check("returning after a click still waits for a click", !open)
+        rail.tapped()
+        wait(0.2)
         rail.collapse()
         wait(0.55)
         check("dismissal under a stationary pointer does not reopen the card", !open)
@@ -488,6 +470,7 @@ enum CardMotionCheck {
             wait(0.12)
             check("\(side): hover starts without moving the readouts",
                   rail.state.hovering && !open && rail.panel.frame == initial)
+            rail.tapped()
             wait(0.55)
             let gap = side == .bottom ? card.frame.minY - initial.maxY : card.frame.minX - initial.maxX
             check("\(side): the card opens clear of the fixed rail",
@@ -497,8 +480,7 @@ enum CardMotionCheck {
             wait(0.65)
             check("\(side): leaving restores the same footprint", !open && rail.panel.frame == initial)
         }
-        prefs.cardDelay = HotchPrefs.defaultCardDelay
-        prefs.dialMagnification = RailDialHover.levels.upperBound
+        prefs.dialMagnification = RailLens.levels.upperBound
         prefs.railFinish = .black
         prefs.railFocusClock = false
         prefs.railReadouts = [.claude, .codex, .memory, .cpu]
@@ -507,87 +489,66 @@ enum CardMotionCheck {
             script.point = CGPoint(x: -10_000, y: -10_000)
             prefs.edgeSide = side
             rail.refreshPlacement()
-            wait(0.7)
-            let base = rail.panel.frame
-            let target = rail.restingFrame
-            check("\(side): starts at the requested position",
-                  base.size == target.size && abs(base.minX - target.minX) < 1 && abs(base.minY - target.minY) < 1,
-                  "window \(base), target \(target)")
-            func dial(_ index: Int) -> CGPoint {
-                let center = RailGeometry.center(index, bottom: bottom)
-                return bottom ? CGPoint(x: base.minX + center, y: base.midY)
-                    : CGPoint(x: base.midX, y: base.maxY - center)
+            wait(0.65)
+            for size in [0, 2, 8] {
+                prefs.dialSize = size
+                wait(0.12)
+                let base = rail.restingFrame
+                let canvas = rail.panel.frame
+                let scale = RailLens.scale(size: size)
+                let tag = "\(side) at \(scale)x"
+                check("\(tag): the resting size follows the slider", rail.state.scale == scale &&
+                      abs((bottom ? base.width : base.height) - (bottom ? RailGeometry.bottomWidth : RailGeometry.height) * scale) < 0.01)
+                func dial(_ index: Int) -> CGPoint {
+                    let center = RailGeometry.center(index, bottom: bottom) * scale
+                    return bottom ? CGPoint(x: base.minX + center, y: base.midY)
+                        : CGPoint(x: base.midX, y: base.maxY - center)
+                }
+                var stayedAttached = true
+                func observe(_ duration: TimeInterval) {
+                    let deadline = Date().addingTimeInterval(duration)
+                    repeat {
+                        wait(0.012)
+                        stayedAttached = stayedAttached && rail.panel.frame == canvas && rail.restingFrame == base
+                        if !bottom { stayedAttached = stayedAttached && opaqueSeam(rail) }
+                    } while Date() < deadline
+                }
+                var raised = dial(0)
+                if bottom { raised.y = base.maxY + 8 }
+                else { raised.x = side == .right ? base.minX - 8 : base.maxX + 8 }
+                check("\(tag): unused canvas passes clicks through", !rail.hitTest(raised, tab: base))
+                if size == 2 && side == .right {
+                    prefs.previewingMagnification = true
+                    observe(0.35)
+                    check("slider previews a dial without opening the card", !open && !rail.state.hovering &&
+                          (rail.state.lens.amount > 0) == !HMotion.reduceMotion)
+                    prefs.previewingMagnification = false
+                    observe(0.55)
+                    check("releasing the slider clears the preview", rail.state.lens.amount == 0)
+                }
+                script.point = dial(0)
+                observe(0.28)
+                check("\(tag): magnification reaches its visible target", !open &&
+                      (HMotion.reduceMotion ? rail.state.lens.amount == 0 : rail.state.wave.cells[0].scale > 1.75))
+                check("\(tag): expanded artwork is clickable", rail.hitTest(raised, tab: base) == !HMotion.reduceMotion)
+                script.point = dial(1)
+                observe(size == 2 ? 1.75 : 0.32)
+                check("\(tag): dwell never opens while browsing", !open && (HMotion.reduceMotion ||
+                      (rail.state.wave.cells[1].scale > 1.75 && rail.state.wave.cells[0].scale < 1.3)))
+                rail.tapped()
+                observe(0.46)
+                let placed = card.frame
+                let gap = bottom ? placed.minY - base.maxY : side == .right ? base.minX - placed.maxX : placed.minX - base.maxX
+                check("\(tag): click opens beside the resting tab", open && !card.pinned &&
+                      gap >= RailGeometry.cardGap - 1 && rail.state.lens.amount == 0)
+                script.point = CGPoint(x: placed.midX, y: placed.midY)
+                observe(0.36)
+                check("\(tag): card remains open on entry", open && card.frame.origin == placed.origin)
+                script.point = CGPoint(x: -10_000, y: -10_000)
+                observe(0.55)
+                check("\(tag): leaving closes without moving the bezel", stayedAttached && !open)
             }
-            // Check the window AND its drawn outside pixels while it moves.
-            // Sampling only after settling would miss a transient bezel gap.
-            var stayedAttached = true
-            func observe(_ duration: TimeInterval) {
-                let deadline = Date().addingTimeInterval(duration)
-                repeat {
-                    wait(0.012)
-                    stayedAttached = stayedAttached && rail.panel.frame == base
-                    if !bottom { stayedAttached = stayedAttached && opaqueSeam(rail) }
-                } while Date() < deadline
-            }
-            if side == .right {
-                prefs.previewingMagnification = true
-                observe(0.9)
-                check("slider previews a dial without opening the card", !open && !rail.state.hovering &&
-                      (rail.state.dialPosition != nil) == !HMotion.reduceMotion)
-                prefs.previewingMagnification = false
-                observe(0.2)
-                check("releasing the slider clears the preview", rail.state.dialPosition == nil)
-            }
-            script.point = dial(0)
-            observe(0.12)
-            check("\(side): first dial responds before the card opens",
-                  !open && rail.state.dialPosition == (HMotion.reduceMotion ? nil : 0))
-            observe(0.35)
-            check("\(side): the default pause leaves the first dial readable", !open)
-            script.point = dial(1)
-            observe(0.46)
-            check("\(side): switching dials restarts the card delay",
-                  !open && rail.state.dialPosition == (HMotion.reduceMotion ? nil : 1))
-            // A little motion within this dial must not restart the delay.
-            if bottom { script.point.x += 2 } else { script.point.y += 2 }
-            observe(0.61)
-            let placed = card.frame
-            let gap = bottom ? placed.minY - base.maxY
-                : side == .right ? base.minX - placed.maxX : placed.minX - base.maxX
-            check("\(side): card clears the fixed tab", open && gap >= RailGeometry.cardGap - 1)
-            let last = rail.state.readouts.count - 1
-            for index in 0...last {
-                script.point = dial(index)
-                observe(0.1)
-                let expected: CGFloat? = HMotion.reduceMotion ? nil : CGFloat(index)
-                check("\(side): dial \(index) tracks the pointer independently of the open card",
-                      rail.state.dialPosition == expected && open && card.frame.origin == placed.origin)
-            }
-            script.point = CGPoint(x: placed.midX, y: placed.midY)
-            observe(0.28)
-            check("\(side): entering the card relaxes every dial", open && rail.state.dialPosition == nil)
-            script.point = dial(last)
-            observe(0.06)
-            script.point = dial(0)
-            observe(0.04)
-            script.point = CGPoint(x: -10_000, y: -10_000)
-            observe(0.66)
-            check("\(side): rapid reversal and exit keep the tab attached throughout",
-                  stayedAttached && !open && rail.state.dialPosition == nil)
         }
-        prefs.cardDelay = HotchPrefs.cardDelaySteps.upperBound
-        let bar = rail.panel.frame
-        script.point = CGPoint(x: bar.minX + RailGeometry.center(0, bottom: true), y: bar.midY)
-        wait(1.65)
-        check("Click only allows extended browsing", !open && rail.state.hovering &&
-              rail.state.dialPosition == (HMotion.reduceMotion ? nil : 0))
-        rail.tapped()
-        wait(0.06)
-        check("Click only opens and pins immediately on tap", open && card.pinned)
-        rail.tapped()
-        script.point = away
-        wait(0.4)
-
         prefs.edgeSide = .right
         prefs.railStyle = .minimal
         rail.refreshPlacement()
@@ -595,13 +556,12 @@ enum CardMotionCheck {
         let handle = rail.panel.frame
         script.point = CGPoint(x: handle.midX, y: handle.midY)
         wait(0.5)
-        check("Minimal ignores saved dial magnification",
-              open && rail.state.dialPosition == nil && rail.panel.frame == handle)
+        check("Minimal ignores saved size and magnification", !open && rail.state.lens.amount == 0 &&
+              rail.panel.frame.size == RailGeometry.handleSize)
         script.point = away
-        wait(0.55)
         prefs.railStyle = .detailed
         prefs.dialMagnification = 0
-        prefs.cardDelay = HotchPrefs.defaultCardDelay
+        prefs.dialSize = RailLens.standardSize
         rail.stop()
         wait(0.3)
     }
@@ -612,7 +572,7 @@ enum CardMotionCheck {
         view.cacheDisplay(in: view.bounds, to: rep)
         let x = rail.state.side == .right ? rep.pixelsWide - 1 : 0
         return (1...9).allSatisfy {
-            rep.colorAt(x: x, y: rep.pixelsHigh * $0 / 10)?.alphaComponent == 1
+            rep.colorAt(x: x, y: rep.pixelsHigh * ($0 + 5) / 20)?.alphaComponent == 1
         }
     }
 

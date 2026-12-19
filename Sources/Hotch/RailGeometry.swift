@@ -26,12 +26,12 @@ enum RailGeometry {
     }
 
     /// Measure against the stationary slots, never the animated artwork.
-    /// The same physical point must keep its target as its neighbours move.
-    static func dialPosition(at point: CGPoint, in frame: CGRect, bottom: Bool, count: Int) -> CGFloat? {
-        guard count > 0, frame.contains(point) else { return nil }
+    /// The caller checks the visible contour first. Clamp its enlarged
+    /// ends to the nearest dial, including the space above a Dock reading.
+    static func dialPosition(at point: CGPoint, in frame: CGRect, bottom: Bool, count: Int, scale: CGFloat = 1) -> CGFloat? {
+        guard count > 0, scale > 0 else { return nil }
         let along = bottom ? point.x - frame.minX : frame.maxY - point.y
-        let index = (along - center(0, bottom: bottom)) / slot
-        guard index >= -0.5, index <= CGFloat(count) - 0.5 else { return nil }
+        let index = (along / scale - center(0, bottom: bottom)) / slot
         return min(CGFloat(count - 1), max(0, index))
     }
 
@@ -91,38 +91,66 @@ enum RailGeometry {
     }
 }
 
-/// A continuous lens over the fixed hit targets. The nearest reading grows
-/// most, adjacent readings make room, and distant readings retain their size.
-struct RailDialHover: Equatable {
-    var scale: CGFloat = 1
-    var offset: CGSize = .zero
-
+/// A cosine window covers three stationary slots. Integrating the extra
+/// width makes both neighbours yield as the pointer travels between them.
+struct RailLens: Equatable {
+    static let sizes = 0...8
+    static let standardSize = 2
     static let levels = 0...8
     static let standardLevel = 6
+    static func scale(size: Int) -> CGFloat { CGFloat(8 + size) / 10 }
+    static func growth(level: Int) -> CGFloat { CGFloat(level) / 10 }
 
-    /// Off, then 6–20% on the sides. Reserve room above the marker
-    /// and below the label even at the minimum 44pt Dock height.
-    static func growth(level: Int, bottom: Bool) -> CGFloat {
-        guard level > 0 else { return 0 }
-        let side = 0.04 + 0.02 * CGFloat(min(level, levels.upperBound))
-        return bottom ? min(0.11, side * 9 / 16) : side
+    var position: CGFloat = 0
+    var amount: CGFloat = 0
+
+    /// Time-based easing keeps the same response on 60 Hz and 120 Hz
+    /// displays. Enter at the actual pointer, never sweep in from dial zero.
+    func following(_ target: CGFloat?, level: Int, elapsed: TimeInterval) -> Self {
+        let growth = target == nil ? 0 : Self.growth(level: level)
+        let dt = min(0.05, elapsed)
+        func ease(_ from: CGFloat, _ to: CGFloat, _ tau: Double) -> CGFloat {
+            let delta = (from - to) * exp(-dt / tau)
+            return abs(delta) < 0.001 ? to : to + delta
+        }
+        let next = ease(amount, growth, growth > amount ? 0.049 : 0.060)
+        guard next > 0 else { return Self() }
+        let cursor = target ?? position
+        return Self(position: amount == 0 ? cursor : ease(position, cursor, 0.032), amount: next)
     }
 
-    init(index: Int, position: CGFloat?, bottom: Bool, level: Int) {
-        guard let position, level > 0 else { return }
-        let growth = Self.growth(level: level, bottom: bottom)
-        let distance = CGFloat(index) - position
-        // A small plateau keeps the dial steady over its central glyph.
-        let t = min(1, max(0, (abs(distance) - 0.16) / 1.02))
-        let weight = 1 - t * t * (3 - 2 * t)
-        let spread = sin(max(-1, min(1, distance)) * .pi / 2)
-        scale += growth * weight
-        if bottom {
-            let factor = growth / 0.09
-            offset = CGSize(width: 1.9 * spread * factor, height: min(1.4, 1.25 * factor) * weight)
-        } else {
-            offset.height = 3.6 * spread * (growth / 0.16)
+    func growth(at index: Int) -> CGFloat {
+        let distance = min(1.5, abs(CGFloat(index) - position))
+        return amount * 0.5 * (1 + cos(distance * .pi / 1.5))
+    }
+}
+
+/// Positions, scales and contour share the very same projected intervals.
+/// All lengths here are in the tab's unscaled coordinate system.
+struct RailWave: Equatable {
+    struct Cell: Equatable {
+        let center: CGFloat
+        let scale: CGFloat
+        let rise: CGFloat
+    }
+    let cells: [Cell]
+    let extensionLength: CGFloat
+    let rise: CGFloat
+
+    init(lens: RailLens, count: Int, bottom: Bool) {
+        var next = bottom ? RailGeometry.bottomInset : RailGeometry.endInset
+        var cells = [Cell]()
+        for i in 0..<count {
+            let growth = lens.growth(at: i)
+            let extent = RailGeometry.slot * (1 + growth)
+            cells.append(Cell(center: next + extent / 2, scale: 1 + growth,
+                              rise: (bottom ? 44 : 40) * growth))
+            next += extent
         }
+        self.cells = cells
+        extensionLength = max(0, next - (bottom ? RailGeometry.bottomInset : RailGeometry.endInset)
+                              - CGFloat(count) * RailGeometry.slot)
+        rise = cells.map(\.rise).max() ?? 0
     }
 }
 

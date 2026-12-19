@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.4
+
+- **Hover to read, click to open.** The edge tab and Dock bar wait for a click, however long you hover. Move away from the card or click outside to close it. You can also click the tab again or press Escape.
+- **Set the resting size.** In Settings → Where Hotch lives, drag Size from 80% to 160%. The original size is 100%.
+- **Stronger, smoother magnification.** Dials grow towards the desktop and make room for their neighbours. The standard setting is now 1.6×, with a maximum of 1.8×. Your slider position carries over, including Off. Reduce Motion keeps the dials still.
+
 ## 2.7.3
 
 - **Read the dials before the card opens.** Pause on one dial for 0.8 seconds to open the card. Moving to a different dial restarts the wait. A click opens and pins the card immediately.

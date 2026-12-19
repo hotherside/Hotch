@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 ///
 /// The windows are the app's own, laid out and animated as usual but unseen
 /// (`NotchPanel.unseen`), and a scripted pointer drives them through the real
-/// hover and click logic: the tab tints and opens, the card's four tabs are
+/// hover and click logic: a click opens the card, the four tabs are
 /// clicked in turn, the pointer leaves and the card closes, then an alert
 /// speaks beside the tab. Each frame draws what those windows show onto a
 /// plain backdrop, with a soft shadow and the arrow cursor, where the screen
@@ -154,7 +154,7 @@ enum TourFilm {
             var crop = region
             if placements {
                 pointer.placement = side
-                prefs.dialMagnification = RailDialHover.standardLevel
+                prefs.dialMagnification = RailLens.standardLevel
                 prefs.railFinish = side == .right ? .black : side == .left ? .white : .liquidGlass
                 pointer.point = CGPoint(x: -10_000, y: -10_000)
                 prefs.railReadouts = side == .right ? [.claude, .codex, .memory, .cpu] : side == .left
@@ -168,7 +168,7 @@ enum TourFilm {
                 let tab = rail.restingFrame
                 if side == .bottom {
                     crop.origin = CGPoint(x: tab.midX - 235, y: screen.frame.minY)
-                    pointer.dock = CGRect(x: tab.maxX + 12, y: tab.minY, width: crop.width, height: tab.height)
+                    pointer.dock = CGRect(x: tab.maxX + 32, y: tab.minY, width: crop.width, height: tab.height)
                 } else {
                     crop.origin.x = side == .right ? tab.maxX - crop.width : tab.minX
                     crop.origin.y = RailGeometry.cardAttachment(
@@ -227,7 +227,7 @@ enum TourFilm {
             let bottom = placement == .bottom
             func dial(_ index: Int) -> CGPoint {
                 let center = RailGeometry.center(index, bottom: bottom)
-                return bottom ? CGPoint(x: tab.minX + center, y: tab.midY - 5)
+                return bottom ? CGPoint(x: tab.minX + center + 11, y: tab.midY + 11)
                     : CGPoint(x: tab.midX + (placement == .right ? 10 : -10), y: tab.maxY - center + 5)
             }
             let last = rail.state.readouts.count - 1
@@ -239,6 +239,7 @@ enum TourFilm {
                 (1.94, .still(name + "-second")),
                 (2.04, .glide(to: { dial(last) }, over: 0.48)),
                 (2.78, .still(name + "-last")),
+                (3.22, .toggle),
                 (3.65, .glide(to: { CGPoint(x: card.frame.midX, y: card.frame.midY) }, over: 0.4)),
                 (4.19, .still(name + "-open")),
                 (4.48, .glide(to: { rest }, over: 0.45)),

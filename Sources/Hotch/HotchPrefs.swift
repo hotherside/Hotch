@@ -84,14 +84,8 @@ final class HotchPrefs: ObservableObject {
     /// Transient, sampled by the rail while the Settings slider is held.
     var previewingMagnification = false
 
-    /// Tenths of a second. The last slider stop disables automatic opening.
-    static let cardDelaySteps = 2...16
-    static let defaultCardDelay = 8
-    @Published var cardDelay: Int {
-        didSet { defaults.set(cardDelay, forKey: Keys.cardDelay) }
-    }
-    var cardHoverDelay: TimeInterval? {
-        cardDelay == Self.cardDelaySteps.upperBound ? nil : Double(cardDelay) / 10
+    @Published var dialSize: Int {
+        didSet { defaults.set(dialSize, forKey: Keys.dialSize) }
     }
 
     enum RailStyle: String, CaseIterable {
@@ -161,11 +155,11 @@ final class HotchPrefs: ObservableObject {
         advancedSensors = defaults.object(forKey: Keys.sensors) as? Bool ?? true
         railStyle = defaults.string(forKey: Keys.railStyle).flatMap(RailStyle.init(rawValue:)) ?? .detailed
         railFinish = defaults.string(forKey: Keys.railFinish).flatMap(RailFinish.init(rawValue:)) ?? .liquidGlass
-        let previousLevel = defaults.bool(forKey: Keys.enlargeOnHover) ? RailDialHover.standardLevel : 0
+        let previousLevel = (defaults.object(forKey: Keys.enlargeOnHover) as? Bool ?? true) ? RailLens.standardLevel : 0
         let level = defaults.object(forKey: Keys.dialMagnification) as? Int ?? previousLevel
-        dialMagnification = RailDialHover.levels.contains(level) ? level : previousLevel
-        let delay = defaults.object(forKey: Keys.cardDelay) as? Int ?? Self.defaultCardDelay
-        cardDelay = Self.cardDelaySteps.contains(delay) ? delay : Self.defaultCardDelay
+        dialMagnification = RailLens.levels.contains(level) ? level : previousLevel
+        let size = defaults.object(forKey: Keys.dialSize) as? Int ?? RailLens.standardSize
+        dialSize = RailLens.sizes.contains(size) ? size : RailLens.standardSize
         anchor = (defaults.string(forKey: Keys.anchor)).flatMap(Anchor.init(rawValue:)) ?? .edge
         edgeSide = (defaults.string(forKey: Keys.edgeSide)).flatMap(EdgeSide.init(rawValue:)) ?? .right
         edgeOffset = defaults.object(forKey: Keys.edgeOffset) as? Double ?? 0.38
@@ -193,7 +187,7 @@ final class HotchPrefs: ObservableObject {
         static let railFinish = "railFinish"
         static let enlargeOnHover = "enlargeOnHover" // 2.7.0–2.7.2
         static let dialMagnification = "dialMagnification"
-        static let cardDelay = "cardDelay"
+        static let dialSize = "dialSize"
         static let anchor = "anchor"
         static let edgeSide = "edgeSide"
         static let edgeOffset = "edgeOffset"

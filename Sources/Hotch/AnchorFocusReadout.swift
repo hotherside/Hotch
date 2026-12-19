@@ -29,20 +29,21 @@ struct AnchorFocusReadout: View {
     @ObservedObject var focus: FocusStore
     var style: Style
     var railWidth: CGFloat = RailGeometry.slot
+    var artworkScale: CGFloat = 1
     private var symbol: String { focus.isPaused ? "pause.fill" : (focus.isOpenEnded ? "stopwatch" : "timer") }
 
     var body: some View {
         Group {
             if let time = AnchorFocusClock.readout(focus) {
                 if style != .inline {
-                    VStack(spacing: 1) {
+                    VStack(spacing: artworkScale) {
                         Image(systemName: symbol)
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(time.value).font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12 * artworkScale, weight: .semibold))
+                        Text(time.value).font(.system(size: 11 * artworkScale, weight: .medium))
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .frame(width: railWidth, height: RailGeometry.slot)
+                    .frame(width: railWidth * artworkScale, height: RailGeometry.slot * artworkScale)
                 } else {
                     HStack(spacing: 4) {
                         Image(systemName: symbol)
