@@ -537,7 +537,7 @@ enum Snapshot {
                 caption("Bottom, beside the Dock: resting, open, speaking (label above)")
                 VStack(alignment: .leading, spacing: 14) {
                     rail(.collapsed, side: .bottom).frame(width: RailController.barSize.width, height: RailController.barSize.height)
-                    rail(.expanded, side: .bottom).frame(width: RailController.barOpenSize.width, height: RailController.barOpenSize.height)
+                    rail(.expanded, side: .bottom).frame(width: RailController.barSize.width, height: RailController.barSize.height)
                     VStack(spacing: 6) {
                         DockLabelView(state: {
                             let label = DockLabelState()
@@ -694,7 +694,7 @@ enum Snapshot {
         write("menubar-card-update", card(.home, menuBar: true, offer: .available(version: "2.5.1")))
         write("menubar-card-restart", card(.home, menuBar: true, offer: .ready(version: "2.5.1")))
         write("bottom", rail(.collapsed, side: .bottom).frame(width: RailController.barSize.width, height: RailController.barSize.height))
-        write("bottom-open", rail(.expanded, side: .bottom).frame(width: RailController.barOpenSize.width, height: RailController.barOpenSize.height))
+        write("bottom-open", rail(.expanded, side: .bottom).frame(width: RailController.barSize.width, height: RailController.barSize.height))
         let label = DockLabelState()
         label.alert = alert
         label.visible = true

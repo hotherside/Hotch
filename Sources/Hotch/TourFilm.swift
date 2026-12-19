@@ -23,7 +23,8 @@ import UniformTypeIdentifiers
 @MainActor
 enum TourFilm {
     private final class Pointer {
-        var point = CGPoint(x: -10_000, y: -10_000)
+        var moved: (() -> Void)?
+        var point = CGPoint(x: -10_000, y: -10_000) { didSet { moved?() } }
         var pressedUntil: TimeInterval = -1
         var placement: HotchPrefs.EdgeSide?
         var dock: CGRect?
@@ -78,6 +79,7 @@ enum TourFilm {
         let rail = RailController(card: card)
         let pointer = Pointer()
         rail.pointer = PointerSource(location: { pointer.point }, buttons: { 0 }, watchClicks: { _ in nil })
+        pointer.moved = { [weak rail] in rail?.pointerMoved() }
         rail.start()
         guard let screen = rail.screen else {
             print("no display to lay the tab out on")

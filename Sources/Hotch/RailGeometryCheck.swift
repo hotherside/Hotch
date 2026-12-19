@@ -16,6 +16,39 @@ enum RailGeometryCheck {
             CGRect(x: -1920, y: 25, width: 1920, height: 1030),
             CGRect(x: 1440, y: -640, width: 1024, height: 730),
         ]
+        for full in displays {
+            let visible = full.insetBy(dx: 0, dy: 50)
+            let display = RailPlacement(full: full, visible: visible)
+            check("Dock height follows the destination screen", display.dockHeight == 44)
+            for side in HotchPrefs.EdgeSide.allCases {
+                var stable = true
+                for size in RailLens.sizes {
+                    let scale = RailLens.scale(size: size)
+                    let shape = side == .bottom ? CGSize(width: 244 * scale, height: 44 * scale)
+                        : CGSize(width: 40 * scale, height: 272 * scale)
+                    for offset in [0.0, 0.2, 0.5, 0.92, 1.0] {
+                        let tab = display.attached(side: side, size: shape, offset: offset)
+                        let press = CGPoint(x: tab.midX, y: tab.midY)
+                        let grab = RailPlacement.Grab(press: press, tab: tab, side: side, display: display)
+                        let held = grab.frame(at: press, side: side, size: shape, display: display)
+                        let saved = display.offset(of: held, side: side)
+                        let restored = display.attached(side: side, size: shape, offset: saved)
+                        stable = stable && full.insetBy(dx: -0.01, dy: -0.01).contains(held)
+                            && hypot(held.minX - tab.minX, held.minY - tab.minY) < 0.001
+                            && hypot(restored.minX - tab.minX, restored.minY - tab.minY) < 0.001
+                    }
+                }
+                check("\(side) pickup and restore across sizes on \(full.origin)", stable)
+            }
+            let diagonal = CGPoint(x: full.minX + 60, y: full.minY + 62)
+            check("stable near the diagonal, turns deliberately",
+                  display.nearest(to: diagonal, keeping: .bottom) == .bottom &&
+                  display.nearest(to: diagonal, keeping: .left) == .left &&
+                  display.nearest(to: CGPoint(x: diagonal.x + 40, y: diagonal.y), keeping: .left) == .bottom)
+        }
+        let second = RailPlacement(full: displays[1], visible: displays[1].insetBy(dx: 0, dy: 90))
+        check("a taller Dock affects only its own display", second.dockHeight == 83)
+
         let heights: [CGFloat] = [196, 324, CardMetrics.maxHeight]
         check("every readout has at least a 40pt slot", RailGeometry.slot >= 40)
         check("side target is at least 40pt wide", RailGeometry.width >= 40)

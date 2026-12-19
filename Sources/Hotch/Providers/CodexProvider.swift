@@ -274,14 +274,13 @@ struct CodexProvider: UsageProvider {
     /// carrying rate limits. Codex writes a snapshot on every token_count event,
     /// so the freshest one is always near the end of the log.
     static func snapshot(inFileAt url: URL, now: Date = Date()) -> Snapshot? {
-        for lineData in LineReader.tailLines(atPath: url.path).reversed() {
-            guard Bytes.contains(lineData, needle) else { continue }
-            guard let (timestamp, limits) = rateLimits(in: lineData, url: url, requireUsedPercent: true) else { continue }
+        LineReader.newest(atPath: url.path) { lineData in
+            guard Bytes.contains(lineData, needle) else { return nil }
+            guard let (timestamp, limits) = rateLimits(in: lineData, url: url, requireUsedPercent: true) else { return nil }
             let windows = parse(rateLimits: limits, timestamp: timestamp)
-            guard !windows.isEmpty else { continue }
+            guard !windows.isEmpty else { return nil }
             return Snapshot(windows: windows, asOf: timestamp, sourceFile: url.lastPathComponent)
         }
-        return nil
     }
 
     /// Extracts the rate limit dictionary and its owning timestamp from one line.
@@ -308,12 +307,11 @@ struct CodexProvider: UsageProvider {
         var newest: (Date, [String: Any])?
 
         for url in files {
-            for lineData in LineReader.tailLines(atPath: url.path).reversed() {
-                guard Bytes.contains(lineData, needle) else { continue }
-                guard let match = rateLimits(in: lineData, url: url, requireUsedPercent: false) else { continue }
-                if newest == nil || match.0 > newest!.0 { newest = match }
-                break
+            let match = LineReader.newest(atPath: url.path) { lineData -> (Date, [String: Any])? in
+                guard Bytes.contains(lineData, needle) else { return nil }
+                return rateLimits(in: lineData, url: url, requireUsedPercent: false)
             }
+            if let match, newest == nil || match.0 > newest!.0 { newest = match }
         }
 
         guard let newest else { return nil }

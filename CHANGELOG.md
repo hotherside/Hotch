@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.7
+
+- **Steadier dragging.** Move the tab along either edge or beside the Dock without the jump on pickup or release. A quick drag uses the position where you let go. The dials wait for you to move again before magnifying.
+- **Less work at rest.** The tab responds to pointer movement and reuses its display geometry. Hotch waits until you need a card or alert to create its window.
+- **Smaller reads for Codex usage.** Hotch looks for the newest reading in small blocks, stopping when it finds one.
+
 ## 2.7.6
 
 - **A smoother sweep across the dials.** The dial under your pointer grows towards the desktop. The next two dials grow progressively less, all from the same baseline. The tab keeps its depth against the bezel or beside the Dock.

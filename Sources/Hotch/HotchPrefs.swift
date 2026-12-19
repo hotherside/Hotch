@@ -82,7 +82,7 @@ final class HotchPrefs: ObservableObject {
     }
 
     /// Transient, sampled by the rail while the Settings slider is held.
-    var previewingMagnification = false
+    @Published var previewingMagnification = false
 
     @Published var dialSize: Int {
         didSet { defaults.set(dialSize, forKey: Keys.dialSize) }

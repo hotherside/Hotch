@@ -295,7 +295,8 @@ enum CardMotionCheck {
 
     /// The pointer as the edge tab sees it, moved by the script.
     private final class Script {
-        var point = CGPoint(x: -10_000, y: -10_000)
+        var moved: (() -> Void)?
+        var point = CGPoint(x: -10_000, y: -10_000) { didSet { moved?() } }
         var click: (() -> Void)?
     }
 
@@ -307,6 +308,7 @@ enum CardMotionCheck {
         rail.pointer = PointerSource(location: { script.point }, buttons: { 0 },
                                      watchClicks: { handler in script.click = handler; return nil })
         deps.pages.select(.home)
+        script.moved = { [weak rail] in rail?.pointerMoved() }
         rail.start()
         let prefs = HotchPrefs.shared
         check("side tab defaults to Detailed", prefs.railStyle == .detailed)

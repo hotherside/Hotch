@@ -9,6 +9,36 @@ enum SessionStepCheck {
             print("  \(passed ? "ok  " : "FAIL")  \(name)")
             if !passed { failures += 1 }
         }
+        // Synthetic JSONL only. Delimiters, a missing final newline, and
+        // records bigger than two read blocks must all behave identically.
+        do {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let huge = String(repeating: "é", count: 80_000)
+            for tail in ["", "\n", "\n\n"] {
+                let expected = ["old", huge, "new", "unfinished"]
+                try Data((expected.joined(separator: "\n") + tail).utf8).write(to: file)
+                var found: [String] = []
+                let _: Bool? = LineReader.newest(atPath: file.path) { line in
+                    found.append(String(decoding: line, as: UTF8.self))
+                    return nil
+                }
+                check("reverse scan handles long lines and \(tail.count) trailing breaks", found == expected.reversed())
+            }
+            try Data("first\nnext\nlast".utf8).write(to: file)
+            var visits = 0
+            let last = LineReader.newest(atPath: file.path, maxBytes: 4) { data -> Data? in
+                visits += 1
+                return data
+            }
+            check("accept a full line exactly at the budget", last == Data("last".utf8) && visits == 1)
+            check("ignore an incomplete first fragment", LineReader.newest(atPath: file.path, maxBytes: 3) { $0 } == nil)
+            let prior = LineReader.newest(atPath: file.path) { $0 == Data("next".utf8) ? $0 : nil }
+            check("skip malformed or irrelevant final records", prior == Data("next".utf8))
+        } catch {
+            check("synthetic log fixture", false)
+        }
+
         func line(_ object: [String: Any]) -> Data {
             (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
         }

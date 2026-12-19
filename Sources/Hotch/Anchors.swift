@@ -235,7 +235,8 @@ struct GlassShape<S: Shape>: View {
 /// card grows from, so the card never covers more of the screen than it draws.
 @MainActor
 final class CardPanelController {
-    let panel: NotchPanel
+    // No window, hosting tree or backing store until the first open.
+    private(set) lazy var panel = makePanel()
     let presence = CardPresence()
     let deps: CardDeps
     private var host: FirstMouseHostingView<CardRoot>!
@@ -263,7 +264,10 @@ final class CardPanelController {
 
     init(deps: CardDeps) {
         self.deps = deps
-        panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: CardMetrics.width, height: 360),
+    }
+
+    private func makePanel() -> NotchPanel {
+        let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: CardMetrics.width, height: 360),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isFloatingPanel = true
         panel.level = .floating
@@ -290,6 +294,7 @@ final class CardPanelController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncKeyable() }
             .store(in: &cancellables)
+        return panel
     }
 
     func applyFinish(_ finish: HotchPrefs.RailFinish) {
@@ -301,6 +306,7 @@ final class CardPanelController {
     func show(origin: UnitPoint, alignment: Alignment, showsTabs: Bool, appButtons: Bool = false, fromRail: Bool = false,
               placement: @escaping (CGSize) -> CGRect) {
         hideWork?.cancel()
+        hideWork = nil
         shrinkWork?.cancel()
         shrinkWork = nil
         self.placement = placement
@@ -315,7 +321,7 @@ final class CardPanelController {
         panel.orderFrontRegardless()
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, self.hideWork == nil else { return }
                 self.presence.visible = true
                 // Mounting can measure fresh content before this visibility
                 // turn. Apply that cached size even if its next measurement
@@ -331,7 +337,7 @@ final class CardPanelController {
     }
 
     func hide() {
-        guard presence.visible else { return }
+        guard presence.visible || (presence.mounted && hideWork == nil) else { return }
         presence.visible = false
         pinned = false
         panel.keyable = false
@@ -420,14 +426,18 @@ final class RailState: ObservableObject {
     @Published var canvasAnchor: CGFloat = 0
     @Published var availableLength: CGFloat = .greatestFiniteMagnitude
     var scale: CGFloat { isMinimal ? 1 : RailLens.scale(size: dialSize) }
-    var baseSize: CGSize { RailController.size(side: side, style: style) }
+    @Published var dockHeight = RailController.barSize.height
+    var baseSize: CGSize {
+        if side == .bottom { return CGSize(width: RailGeometry.bottomWidth, height: dockHeight) }
+        return isMinimal ? RailGeometry.handleSize : RailController.tabSize
+    }
     var size: CGSize { CGSize(width: baseSize.width * scale, height: baseSize.height * scale) }
 
     /// Reserve transparent breathing room once. The window and its bezel
     /// edge stay put throughout a sweep, including the first hover frame.
     var canvas: CGSize {
         let base = baseSize
-        guard magnifiesDials, !isMinimal, !dragging else { return base }
+        guard magnifiesDials, !isMinimal else { return base }
         let bottom = side == .bottom
         var result = RailWave.canvas(base: base, bottom: bottom, scale: scale)
         if bottom { result.width = min(result.width, availableLength / scale) }
@@ -460,12 +470,13 @@ final class ShadowFollower {
     init(_ window: NSWindow) { self.window = window }
 
     func follow(for duration: TimeInterval = AnchorMotion.settle + 0.08) {
+        guard window?.hasShadow == true else { return }
         until = max(until, Date().addingTimeInterval(duration))
         window?.invalidateShadow()
         guard timer == nil else { return }
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self else { timer.invalidate(); return }
                 self.window?.invalidateShadow()
                 if Date() >= self.until {
                     self.timer?.invalidate()
@@ -487,19 +498,10 @@ final class RailController {
     /// the real one: the same height and the same gap under it, worked out
     /// from the strip macOS keeps clear for the Dock (51pt here: a 44pt Dock
     /// 5pt off the bottom). With the Dock hidden or on a side, those defaults.
-    static var dock: (height: CGFloat, gap: CGFloat) {
-        guard let screen = Displays.screen(withID: HotchPrefs.shared.railDisplay) else { return (44, 5) }
-        let strip = screen.visibleFrame.minY - screen.frame.minY
-        guard strip >= 30 else { return (44, 5) }
-        return (max(44, strip - 7), 5)
-    }
-    /// Bottom targets keep their positions while the card opens.
-    static var barSize: CGSize { CGSize(width: RailGeometry.bottomWidth, height: dock.height) }
-    static var barOpenSize: CGSize { barSize }
-
-    static func size(side: HotchPrefs.EdgeSide, style: HotchPrefs.RailStyle) -> CGSize {
-        if side == .bottom { return barSize }
-        return style == .minimal ? RailGeometry.handleSize : tabSize
+    static var barSize: CGSize {
+        let screen = Displays.screen(withID: HotchPrefs.shared.railDisplay)
+        let height = screen.map { RailPlacement(full: $0.frame, visible: $0.visibleFrame).dockHeight } ?? 44
+        return CGSize(width: RailGeometry.bottomWidth, height: height)
     }
 
     let panel: NotchPanel
@@ -509,22 +511,27 @@ final class RailController {
     private var host: FirstMouseHostingView<RailView>!
     private var shadow: ShadowFollower!
     private var timer: Timer?
+    private var movementMonitors: [Any] = []
     private var displayLink: CADisplayLink?
     private var lastFrame: TimeInterval?
     private var localClickMonitor: Any?
     private var outsideSince: Date?
     /// Where the pointer holds the shape, as a share of its size, so the
     /// shape can turn to face another edge without leaving the pointer.
-    private var dragStart: (grab: CGPoint, reopen: Bool, pinned: Bool)?
+    private var dragStart: (grab: RailPlacement.Grab, reopen: Bool, pinned: Bool)?
+    private var parkedAfterDrop: CGPoint?
+    private var placement: RailPlacement?
+    private(set) var restingFrame = CGRect.zero
     /// Gliding to an edge after a drop or a side change; the pointer watch
     /// and placement refreshes wait for it.
     private var landing = false
+    private var placementPending = false
     private var clickMonitor: Any?
     private var slotPolicy = RailSlotPolicy()
     private var focusObservation: AnyCancellable?
     private var readoutObservation: AnyCancellable?
     /// Along the bottom an alert is a label above the bar, in its own window.
-    private let label = DockLabel()
+    private var label: DockLabel?
     var pointer = PointerSource()
 
     init(card: CardPanelController) {
@@ -556,7 +563,6 @@ final class RailController {
         host.sizingOptions = [.intrinsicContentSize]
         panel.contentView = host
         state.side = prefs.edgeSide
-        label.onTap = { [weak self] alert in self?.card.deps.actOnAlert(alert) }
         refreshReadouts()
         focusObservation = deps.focus.objectWillChange
             .receive(on: RunLoop.main)
@@ -566,7 +572,10 @@ final class RailController {
         readoutObservation = Publishers.Merge(HotchPrefs.shared.objectWillChange,
                                               AppSettings.shared.objectWillChange)
             .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.refreshReadouts() }
+            .sink { [weak self] in
+                self?.refreshReadouts()
+                self?.pointerMoved()
+            }
     }
 
     /// Settings' choice, less any provider that is switched off.
@@ -586,6 +595,9 @@ final class RailController {
     }
 
     private func refreshReadouts() {
+        // Settings can change size and edge in the same run-loop turn.
+        // Do not install new artwork into a window still gliding at the old size.
+        guard dragStart == nil, !landing else { placementPending = true; return }
         let layoutChanged = state.dialSize != prefs.dialSize ||
             state.magnifiesDials != (prefs.dialMagnification > 0)
         if state.magnificationLevel != prefs.dialMagnification {
@@ -596,7 +608,7 @@ final class RailController {
             let finish = prefs.railFinish
             panel.appearance = finish.appearance
             state.finish = finish
-            label.applyFinish(finish)
+            label?.applyFinish(finish)
             if card.presence.fromRail { card.applyFinish(finish) }
         }
         slotPolicy.update(chosen: chosenReadouts, focusClock: prefs.railFocusClock,
@@ -605,7 +617,6 @@ final class RailController {
         guard layoutChanged || RailGeometry.count != state.readouts.count || state.style != prefs.railStyle else { return }
         state.style = prefs.railStyle
         RailGeometry.count = state.readouts.count
-        guard dragStart == nil, !landing else { return }
         state.lens = RailLens()
         panel.hasShadow = state.side == .bottom
         placeCanvas()
@@ -635,53 +646,54 @@ final class RailController {
         }
     }
 
-    private var centerY: CGFloat {
-        guard let visible = screen?.visibleFrame else { return 400 }
-        return visible.maxY - CGFloat(prefs.edgeOffset) * visible.height
+    /// Resolve the display only when it can change. In particular, a hover
+    /// frame never needs to rebuild display UUIDs or query the Dock.
+    private func configure(_ display: RailPlacement, side: HotchPrefs.EdgeSide) {
+        if state.side != side { state.side = side }
+        if state.dockHeight != display.dockHeight { state.dockHeight = display.dockHeight }
+        let length = display.available(side)
+        if state.availableLength != length { state.availableLength = length }
+        if panel.hasShadow != (side == .bottom) { panel.hasShadow = side == .bottom }
+        placement = display
     }
 
-    /// Where a shape of this size sits on screen: on its edge, centred on
-    /// the rail's stored position, kept on screen.
-    private func frame(for size: CGSize) -> CGRect {
-        guard let screen else { return CGRect(origin: .zero, size: size) }
-        if state.side == .bottom {
-            let full = screen.frame
-            let gap = Self.dock.gap
-            let x = min(max(full.minX + CGFloat(prefs.bottomOffset) * full.width - size.width / 2, full.minX + gap),
-                        full.maxX - size.width - gap)
-            return CGRect(x: x, y: full.minY + gap, width: size.width, height: size.height)
-        }
-        let visible = screen.visibleFrame
-        let y = min(max(centerY - size.height / 2, visible.minY + 6), visible.maxY - size.height - 6)
-        let x = state.side == .right ? screen.frame.maxX - size.width : screen.frame.minX
-        return CGRect(x: x, y: y, width: size.width, height: size.height)
-    }
-
-    var canvasFrame: CGRect {
-        let size = state.canvas
-        return frame(for: CGSize(width: ceil(size.width * state.scale), height: ceil(size.height * state.scale)))
-    }
-
-    /// Size the window once. Clamp the resting tab independently so the
-    /// transparent room for the lens cannot displace it near a corner.
-    private func placeCanvas() {
+    /// The tab and transparent lens margin have independent clamps near
+    /// corners. Keep the same canvas through pickup, travel and release.
+    private func canvas(around tab: CGRect, on display: RailPlacement) -> CGRect {
         let bottom = state.side == .bottom
-        if let screen {
-            state.availableLength = bottom ? screen.frame.width - Self.dock.gap * 2 : screen.visibleFrame.height - 12
+        let size = state.canvas
+        let scaled = CGSize(width: ceil(size.width * state.scale), height: ceil(size.height * state.scale))
+        let lift: CGFloat
+        switch state.side {
+        case .right: lift = display.full.maxX - tab.maxX
+        case .left: lift = tab.minX - display.full.minX
+        case .bottom: lift = tab.minY - display.full.minY - RailPlacement.gap
         }
-        let canvas = canvasFrame, rest = restingFrame
-        state.canvasAnchor = (bottom ? rest.midX - canvas.midX : canvas.midY - rest.midY) / state.scale
-        panel.setFrame(canvas, display: true)
+        let window = display.frame(side: state.side, size: scaled, center: bottom ? tab.midX : tab.midY, lift: lift)
+        let anchor = (bottom ? tab.midX - window.midX : window.midY - tab.midY) / state.scale
+        if abs(state.canvasAnchor - anchor) > 0.001 { state.canvasAnchor = anchor }
+        return window
     }
 
-    var restingFrame: CGRect { frame(for: state.size) }
+    private func destination() -> CGRect? {
+        guard let screen else { return nil }
+        let display = RailPlacement(full: screen.frame, visible: screen.visibleFrame)
+        configure(display, side: prefs.edgeSide)
+        restingFrame = display.attached(side: state.side, size: state.size,
+                                       offset: state.side == .bottom ? prefs.bottomOffset : prefs.edgeOffset)
+        return canvas(around: restingFrame, on: display)
+    }
+
+    private func placeCanvas() {
+        if let frame = destination() { panel.setFrame(frame, display: true) }
+    }
 
     /// The alert's label, for the motion check's pointer.
-    var alertLabelFrame: CGRect { label.frame }
+    var alertLabelFrame: CGRect { label?.frame ?? .null }
 
     /// The alert's label on screen, beside the readout it is about (or,
     /// along the bottom, above the bar).
-    private var bubbleFrame: CGRect { label.frame }
+    private var bubbleFrame: CGRect { label?.frame ?? .null }
 
     func start() {
         state.side = prefs.edgeSide
@@ -690,19 +702,58 @@ final class RailController {
         panel.orderFrontRegardless()
         applyVisibility()
         card.deps.system.setDemand(.menuBar, for: "rail")
-        let timer = Timer(timeInterval: AnchorMotion.poll, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+        // An ignored transparent window cannot use a tracking area to
+        // detect entry. Listen for movement in our app and in other apps.
+        // Never install monitors in a scripted run.
+        if !NotchPanel.unseen {
+            panel.acceptsMouseMovedEvents = true
+            let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+            let global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+                MainActor.assumeIsolated { self?.pointerMoved() }
+            }
+            let local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+                self?.pointerMoved()
+                return event
+            }
+            movementMonitors = [global, local].compactMap { $0 }
         }
+        resetTimer()
+        tick()
+    }
+
+    // The display link reads the latest position once per frame during
+    // motion. A slow reconciliation handles Spaces and missing mouse-ups.
+    // Keep the short leave deadline only while the card is actually open.
+    private func resetTimer() {
+        timer?.invalidate()
+        let fast = state.phase == .expanded || (!NotchPanel.unseen && movementMonitors.count < 2)
+        let timer = Timer(timeInterval: fast ? AnchorMotion.poll : 1, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                self.pointerMoved()
+            }
+        }
+        timer.tolerance = fast ? 0.003 : 0.2
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    func pointerMoved() {
+        guard timer != nil, displayLink == nil, !landing, !state.dragging else { return }
+        tick()
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        movementMonitors.forEach { NSEvent.removeMonitor($0) }
+        movementMonitors.removeAll()
+        landing = false
+        dragStart = nil
+        state.dragging = false
         removeClickMonitor()
         card.hide()
-        label.hide()
+        label?.hide()
         panel.orderOut(nil)
         stopDisplayLink()
         state.lens = RailLens()
@@ -713,17 +764,21 @@ final class RailController {
     /// The side or position changed in Settings, the right-click menu or a
     /// drop. A new side glides across rather than jumping.
     func refreshPlacement() {
-        guard dragStart == nil, !landing else { return }
+        guard dragStart == nil, !landing else { placementPending = true; return }
         if state.side != prefs.edgeSide && state.phase != .alert {
             let reopen = state.phase == .expanded
             let pinned = card.pinned
             removeClickMonitor()
             card.hide()
-            withAnimation(AnchorMotion.morph) {
-                state.dragging = true
-                state.side = prefs.edgeSide
-            }
-            land(reopen: reopen, pinned: pinned)
+            stopDisplayLink()
+            state.dragging = true
+            state.lens = RailLens()
+            let previous = restingFrame
+            guard let target = destination() else { state.dragging = false; return }
+            // Turn once, then translate the new artwork as one unit.
+            let origin = target.offsetBy(dx: previous.midX - restingFrame.midX, dy: previous.midY - restingFrame.midY)
+            panel.setFrame(origin, display: true)
+            land(at: target, reopen: reopen, pinned: pinned)
             return
         }
         state.side = prefs.edgeSide
@@ -739,6 +794,7 @@ final class RailController {
     private func set(_ phase: RailState.Phase) {
         outsideSince = nil
         state.phase = phase
+        if timer != nil { resetTimer() }
         if phase == .alert { state.lens = RailLens() }
         refreshReadouts()
         applyVisibility()
@@ -747,6 +803,13 @@ final class RailController {
 
     private func showLabel() {
         if state.phase == .alert, let alert = state.alert, let screen {
+            if label == nil {
+                let label = DockLabel()
+                label.onTap = { [weak self] alert in self?.card.deps.actOnAlert(alert) }
+                label.applyFinish(state.finish)
+                self.label = label
+            }
+            guard let label else { return }
             let tab = restingFrame
             if state.side == .bottom {
                 label.show(alert, over: tab.minX + state.scale * RailView.barCenter(for: alert, readouts: state.readouts),
@@ -759,7 +822,7 @@ final class RailController {
                            tabOnRight: state.side == .right, on: screen.frame)
             }
         } else {
-            label.hide()
+            label?.hide()
         }
     }
 
@@ -791,6 +854,7 @@ final class RailController {
         removeClickMonitor()
         card.hide()
         set(.collapsed)
+        pointerMoved()
     }
 
     /// A pointer click opens a transient card. A second click dismisses it.
@@ -812,8 +876,7 @@ final class RailController {
 
     // MARK: Pointer
 
-    // The idle poll detects entry. During movement the display supplies
-    // frames, then stops as soon as the dial settles, even on a long hover.
+    // Stop as soon as the dial settles, even on a long hover.
     private func stopDisplayLink() {
         displayLink?.invalidate()
         displayLink = nil
@@ -856,12 +919,19 @@ final class RailController {
     }
 
     private func tick() {
-        guard !state.dragging, !landing, let screen else { stopDisplayLink(); return }
+        guard !state.dragging, !landing, let placement else { stopDisplayLink(); return }
         let point = pointer.location()
         let tab = restingFrame
-        let hit = hitTest(point, tab: tab)
         let preview = prefs.previewingMagnification && state.phase == .collapsed && !state.isMinimal
-        if !NotchPanel.unseen, pointer.buttons() == 0 {
+        if state.phase == .collapsed, !state.hovering, state.lens.amount == 0,
+           panel.ignoresMouseEvents, !preview, parkedAfterDrop == nil,
+           !tab.insetBy(dx: -1, dy: -RailPlacement.gap).contains(point) {
+            stopDisplayLink()
+            return
+        }
+        let hit = hitTest(point, tab: tab)
+        let buttons = pointer.buttons()
+        if !NotchPanel.unseen, buttons == 0 {
             let ignore = !hit ||
                 (stepAside && !state.hovering && state.phase == .collapsed)
             if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
@@ -873,9 +943,13 @@ final class RailController {
                 follow(state.magnifiesDials ? CGFloat(max(0, state.readouts.count - 1) / 2) : nil)
                 return
             }
-            guard pointer.buttons() == 0 else { stopDisplayLink(); return }
+            guard buttons == 0 else { stopDisplayLink(); return }
+            if let parkedAfterDrop {
+                guard hypot(parkedAfterDrop.x - point.x, parkedAfterDrop.y - point.y) > 3 else { return }
+                self.parkedAfterDrop = nil
+            }
             let bottom = state.side == .bottom
-            let atBottom = bottom && point.y >= screen.frame.minY && point.y < tab.minY &&
+            let atBottom = bottom && point.y >= placement.full.minY && point.y < tab.minY &&
                 point.x >= tab.minX && point.x < tab.maxX
             let onAlert = state.phase == .alert && bubbleFrame.insetBy(dx: -2, dy: -4).contains(point)
             let atEdge: Bool
@@ -912,99 +986,76 @@ final class RailController {
         }
     }
 
-    /// The rail comes off the edge and follows the pointer anywhere on the
-    /// screen, turning to face whichever edge is nearest the pointer (left,
-    /// right, or the bottom beside the Dock). Let go and it glides onto that
-    /// edge where it was dropped.
-    private func drag(_ phase: RailView.DragPhase) {
-        let mouse = NSEvent.mouseLocation
-        // Whichever display the pointer is on: the rail can be carried to
-        // another one and stays there.
+    /// Read the final pointer again on mouse-up. AppKit may coalesce the
+    /// last movement, especially on a quick drag across the screen.
+    func drag(_ phase: RailView.DragPhase) {
+        guard state.phase != .alert, !landing, let placement else { return }
+        let mouse = pointer.location()
         guard let screen = Displays.screen(containing: mouse) ?? screen else { return }
-        let visible = screen.visibleFrame
-        switch phase {
-        case .changed:
-            if dragStart == nil {
-                guard state.phase != .alert, !landing else { return }
-                // Pick up just the drawn shape as the window, so it can
-                // change shape under the pointer.
-                let shape = restingFrame
-                let grab = CGPoint(x: (mouse.x - shape.minX) / shape.width, y: (mouse.y - shape.minY) / shape.height)
-                dragStart = (grab, state.phase == .expanded, card.pinned)
-                state.lens = RailLens()
-                setHovering(false)
-                removeClickMonitor()
-                card.hide()
-                panel.setFrame(shape, display: true)
-                withAnimation(AnchorMotion.morph) {
-                    state.dragging = true
-                }
-                shadow.follow()
-            }
-            guard let start = dragStart else { return }
-            let edge = nearestEdge(to: mouse, on: screen)
-            if edge != state.side {
-                state.side = edge
-                shadow.follow()
-            }
-            let size = state.size
-            let x = min(max(mouse.x - start.grab.x * size.width, screen.frame.minX), screen.frame.maxX - size.width)
-            let y = min(max(mouse.y - start.grab.y * size.height, screen.frame.minY), visible.maxY - size.height)
-            panel.setFrame(CGRect(x: x, y: y, width: size.width, height: size.height), display: true)
-        case .ended:
-            guard let start = dragStart else { return }
-            dragStart = nil
-            let side = nearestEdge(to: mouse, on: screen)
-            let dropped = panel.frame
-            prefs.railDisplay = Displays.id(of: screen)
-            if side == .bottom {
-                prefs.bottomOffset = Double(min(max((dropped.midX - screen.frame.minX) / screen.frame.width, 0), 1))
-            } else {
-                prefs.edgeOffset = Double(min(max((visible.maxY - dropped.midY) / visible.height, 0), 1))
-            }
-            state.side = side
-            prefs.edgeSide = side
-            land(reopen: start.reopen, pinned: start.pinned)
+        let display = RailPlacement(full: screen.frame, visible: screen.visibleFrame)
+        if dragStart == nil {
+            guard case .changed(let delta) = phase else { return }
+            let press = CGPoint(x: mouse.x - delta.width, y: mouse.y + delta.height)
+            let grab = RailPlacement.Grab(press: press, tab: restingFrame, side: state.side, display: placement)
+            dragStart = (grab, state.phase == .expanded, card.pinned)
+            stopDisplayLink()
+            state.dragging = true
+            state.lens = RailLens()
+            setHovering(false)
+            removeClickMonitor()
+            card.hide()
         }
+        guard let start = dragStart else { return }
+        let side = display.nearest(to: mouse, keeping: state.side)
+        configure(display, side: side)
+        let tab = start.grab.frame(at: mouse, side: side, size: state.size, display: display)
+        let frame = canvas(around: tab, on: display)
+        panel.setFrame(frame, display: true)
+        guard case .ended = phase else { return }
+        dragStart = nil
+        parkedAfterDrop = mouse
+        prefs.railDisplay = Displays.id(of: screen)
+        let offset = display.offset(of: tab, side: side)
+        if side == .bottom { prefs.bottomOffset = offset } else { prefs.edgeOffset = offset }
+        prefs.edgeSide = side
+        guard let target = destination() else { state.dragging = false; return }
+        land(at: target, reopen: start.reopen, pinned: start.pinned)
     }
 
-    private func nearestEdge(to point: CGPoint, on screen: NSScreen) -> HotchPrefs.EdgeSide {
-        let f = screen.frame
-        let distances: [(HotchPrefs.EdgeSide, CGFloat)] = [
-            (.left, point.x - f.minX), (.right, f.maxX - point.x), (.bottom, point.y - f.minY),
-        ]
-        return distances.min { $0.1 < $1.1 }?.0 ?? .right
-    }
-
-    /// Glide onto the edge. An open rail stays open if the pointer is still
-    /// on it or the card was opened from the keyboard; otherwise it folds.
-    private func land(reopen: Bool, pinned: Bool) {
+    private func land(at target: CGRect, reopen: Bool, pinned: Bool) {
         landing = true
-        state.lens = RailLens()
-        let phase: RailState.Phase = reopen ? .expanded : .collapsed
-        state.phase = phase
-        panel.hasShadow = state.side == .bottom
-        let target = restingFrame
-        shadow.follow(for: AnchorMotion.glide + 0.1)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = AnchorMotion.glide
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
-            panel.animator().setFrame(target, display: true)
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.landing = false
-                self.state.dragging = false
+        state.phase = reopen ? .expanded : .collapsed
+        let finish: () -> Void = { [weak self] in
+            guard let self, self.landing else { return }
+            self.landing = false
+            self.state.dragging = false
+            if self.placementPending {
+                self.placementPending = false
+                self.refreshReadouts()
                 self.placeCanvas()
-                self.shadow.follow()
-                self.applyVisibility()
-                Haptics.tap()
-                guard reopen else { return }
+            }
+            self.applyVisibility()
+            self.pointerMoved()
+            Haptics.tap()
+            if reopen {
                 if pinned || self.restingFrame.insetBy(dx: -6, dy: -6).contains(self.pointer.location()) {
                     self.expand(pinned: pinned)
                 } else {
                     self.collapse()
                 }
+            }
+        }
+        if HMotion.reduceMotion || (abs(panel.frame.minX - target.minX) < 1 && abs(panel.frame.minY - target.minY) < 1) {
+            panel.setFrame(target, display: true)
+            // Keep the gesture's mouse-up from also opening the card.
+            DispatchQueue.main.async { finish() }
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = AnchorMotion.glide
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+                panel.animator().setFrame(target, display: true)
+            } completionHandler: {
+                MainActor.assumeIsolated { finish() }
             }
         }
     }
@@ -1072,7 +1123,7 @@ final class RailController {
 }
 
 struct RailView: View {
-    enum DragPhase { case changed, ended }
+    enum DragPhase { case changed(CGSize), ended }
 
     @ObservedObject var state: RailState
     @ObservedObject var pages: PopoverPageModel
@@ -1144,9 +1195,6 @@ struct RailView: View {
         if state.isMinimal {
             Capsule().fill(needsYou ? HP.amber : (state.finish.solid ?? HP.text2))
                 .padding(.horizontal, 1)
-        } else if state.dragging {
-            GlassBackground(radius: 14, finish: state.finish)
-                .padding(bottom ? .horizontal : .vertical, Self.taper * 0.4)
         } else {
             let base = state.baseSize
             let surface = CGSize(width: base.width + (bottom ? wave.extensionLength : 0),
@@ -1205,7 +1253,7 @@ struct RailView: View {
         // Simultaneous, so a drag can start on a section icon too: the whole
         // rail is the handle.
         .simultaneousGesture(DragGesture(minimumDistance: 3)
-            .onChanged { _ in if state.phase != .alert { onDrag(.changed) } }
+            .onChanged { value in if state.phase != .alert { onDrag(.changed(value.translation)) } }
             .onEnded { _ in onDrag(.ended) })
         .contextMenu {
             ForEach(HotchPrefs.EdgeSide.allCases.filter { $0 != state.side }) { side in
@@ -1215,7 +1263,6 @@ struct RailView: View {
             Button("Hotch Settings…") { onOpenSettings() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: windowCorner)
-        .animation(AnchorMotion.morph, value: state.dragging)
     }
 
     private var windowCorner: Alignment {
