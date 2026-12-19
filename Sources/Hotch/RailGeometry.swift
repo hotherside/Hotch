@@ -26,16 +26,6 @@ enum RailGeometry {
         (bottom ? bottomInset : endInset) + slot * (CGFloat(index) + 0.5)
     }
 
-    /// Measure against the stationary slots, never the animated artwork.
-    /// The caller checks the visible contour first. Clamp its enlarged
-    /// ends to the nearest dial, including the space above a Dock reading.
-    static func dialPosition(at point: CGPoint, in frame: CGRect, bottom: Bool, count: Int, scale: CGFloat = 1) -> CGFloat? {
-        guard count > 0, scale > 0 else { return nil }
-        let along = bottom ? point.x - frame.minX : frame.maxY - point.y
-        let index = (along / scale - center(0, bottom: bottom)) / slot
-        return min(CGFloat(count - 1), max(0, index))
-    }
-
     /// Reserve the card's largest supported height once when opening, so all
     /// its sections share one attachment point even near the display edges.
     static func cardAttachment(rail: CGRect, visible: CGRect, side: Side, maximumHeight: CGFloat) -> CGFloat {
@@ -92,23 +82,23 @@ enum RailGeometry {
     }
 }
 
-/// A cosine window covers three stationary slots. Integrating the extra
-/// width makes both neighbours yield as the pointer travels between them.
+/// A raised cosine gives the nearest two neighbours 75% and 25% of
+/// the extra diameter. At full magnification the ratios are 1, 0.83, 0.5.
 struct RailLens: Equatable {
     static let sizes = 0...8
     static let standardSize = 2
     static let levels = 0...8
     static let standardLevel = 6
     static func scale(size: Int) -> CGFloat { CGFloat(8 + size) / 10 }
-    static func growth(level: Int) -> CGFloat { CGFloat(level) / 10 }
+    static func growth(level: Int) -> CGFloat { CGFloat(level) / 4 }
 
     var position: CGFloat = 0
     var amount: CGFloat = 0
 
     /// Time-based easing keeps the same response on 60 Hz and 120 Hz
     /// displays. Enter at the actual pointer, never sweep in from dial zero.
-    func following(_ target: CGFloat?, level: Int, elapsed: TimeInterval) -> Self {
-        let growth = target == nil ? 0 : Self.growth(level: level)
+    func following(_ target: CGFloat?, level: Int, elapsed: TimeInterval, limit: CGFloat = .greatestFiniteMagnitude) -> Self {
+        let growth = target == nil ? 0 : min(limit, Self.growth(level: level))
         let dt = min(0.05, elapsed)
         func ease(_ from: CGFloat, _ to: CGFloat, _ tau: Double) -> CGFloat {
             let delta = (from - to) * exp(-dt / tau)
@@ -121,8 +111,8 @@ struct RailLens: Equatable {
     }
 
     func growth(at index: Int) -> CGFloat {
-        let distance = min(1.5, abs(CGFloat(index) - position))
-        return amount * 0.5 * (1 + cos(distance * .pi / 1.5))
+        let distance = min(3, abs(CGFloat(index) - position))
+        return amount * 0.5 * (1 + cos(distance * .pi / 3))
     }
 }
 
@@ -130,54 +120,81 @@ struct RailLens: Equatable {
 /// unscaled SwiftUI canvas, shared by drawing and AppKit hit testing.
 struct RailWave: Equatable {
     static let faceRadius: CGFloat = 16
-    // Tucking the label inside frees up space early in the sweep.
-    // Spread neighbours gradually as the larger circles need room.
-    static let spacing: CGFloat = 25
     static let maxGrowth = RailLens.growth(level: RailLens.levels.upperBound)
-    static let travel: CGFloat = 32
+    static func diameter(bottom: Bool) -> CGFloat { bottom ? 24 : 27 }
 
     struct Cell: Equatable {
         let center: CGFloat
         let scale: CGFloat
+        let diameter: CGFloat
         var growth: CGFloat { scale - 1 }
         var tuck: CGFloat {
-            let x = min(1, growth / 0.30)
+            let x = min(1, growth / 0.45)
             return x * x * (3 - 2 * x)
         }
+        // Compensate for the value moving inside the ring. The Size and
+        // Magnification controls describe the actual diameter on screen.
+        var artworkScale: CGFloat {
+            diameter * scale / (diameter + (2 * RailWave.faceRadius - diameter) * tuck)
+        }
+        var radius: CGFloat { diameter * scale / 2 }
     }
 
     let cells: [Cell]
     let extensionLength: CGFloat
 
+    private static func extra(_ growth: CGFloat, diameter: CGFloat) -> CGFloat {
+        diameter * growth * (0.8 + 0.14 * growth)
+    }
+
     init(lens: RailLens, count: Int, bottom: Bool) {
+        let diameter = Self.diameter(bottom: bottom)
         var extra: CGFloat = 0
         cells = (0..<count).map { index in
             let growth = lens.growth(at: index)
-            let length = Self.spacing * growth * growth / Self.maxGrowth
+            let length = Self.extra(growth, diameter: diameter)
             let center = RailGeometry.center(index, bottom: bottom) + extra + length / 2
             extra += length
-            return Cell(center: center, scale: 1 + growth)
+            return Cell(center: center, scale: 1 + growth, diameter: diameter)
         }
         extensionLength = extra
     }
 
-    static func canvas(base: CGSize, bottom: Bool) -> CGSize {
-        // The cosine kernel adds at most 1.5 slots. Include the marker and
-        // a little shadow clearance without ever resizing during a sweep.
-        let span = ceil(spacing * 1.5 * maxGrowth) + 8
-        let depth = ceil(travel * maxGrowth + (faceRadius + 3) * (1 + maxGrowth)) + 6
+    static func canvas(base: CGSize, bottom: Bool, scale: CGFloat = 1) -> CGSize {
+        let diameter = diameter(bottom: bottom)
+        // The sum of the cosine weights never exceeds three. Keep enough
+        // transparent space for the largest sweep and one unscaled name.
+        let span = ceil(3 * extra(maxGrowth, diameter: diameter)) + 4
+        let lift = diameter * maxGrowth
         return bottom
-            ? CGSize(width: base.width + span, height: base.height + depth - 22)
-            : CGSize(width: base.width / 2 + depth, height: base.height + span)
+            ? CGSize(width: base.width + span, height: base.height + lift + 52 / scale)
+            : CGSize(width: base.width + lift + 100 / scale, height: base.height + span)
     }
 
-    func position(_ cell: Cell, side: HotchPrefs.EdgeSide, base: CGSize, canvas: CGSize) -> CGPoint {
+    static func limit(bottom: Bool, base: CGSize, canvas: CGSize) -> CGFloat {
+        let room = bottom ? canvas.width - base.width : canvas.height - base.height
+        // Three is the upper bound of the cosine sum. On a short screen
+        // keep the complete row accessible even at the largest resting size.
+        let fullSpan = 3 * extra(maxGrowth, diameter: diameter(bottom: bottom))
+        return maxGrowth * min(1, max(0, room / fullSpan))
+    }
+
+    /// The backing extends only along the edge. Its depth and the bezel
+    /// seam never move. Near a corner, spend the available space inward.
+    func offset(bottom: Bool, base: CGSize, canvas: CGSize, anchor: CGFloat) -> CGFloat {
+        let margin = bottom ? canvas.width - base.width : canvas.height - base.height
+        let limit = max(0, (margin - extensionLength) / 2)
+        return min(limit, max(-limit, anchor))
+    }
+
+    func position(_ cell: Cell, side: HotchPrefs.EdgeSide, base: CGSize, canvas: CGSize,
+                  anchor: CGFloat = 0) -> CGPoint {
         let bottom = side == .bottom
         let margin = bottom ? canvas.width - base.width : canvas.height - base.height
-        let along = (margin - extensionLength) / 2 + cell.center
+        let along = (margin - extensionLength) / 2 + cell.center +
+            offset(bottom: bottom, base: base, canvas: canvas, anchor: anchor)
         let half = (bottom ? base.height : base.width) / 2
-        // Even beside an unusually tall Dock the lifted face meets its edge.
-        let depth = half + (Self.travel + max(0, half - 22)) * cell.growth
+        let depth = half + cell.diameter * cell.growth / 2
         switch side {
         case .left: return CGPoint(x: depth, y: along)
         case .right: return CGPoint(x: canvas.width - depth, y: along)
@@ -185,10 +202,50 @@ struct RailWave: Equatable {
         }
     }
 
-    func contains(_ point: CGPoint, side: HotchPrefs.EdgeSide, base: CGSize, canvas: CGSize) -> Bool {
-        cells.contains { cell in
-            let p = position(cell, side: side, base: base, canvas: canvas)
-            return hypot(point.x - p.x, point.y - p.y) <= (Self.faceRadius + 3) * cell.scale
+    /// Invert the projected row, including its ends. As the row expands the
+    /// pointer crosses the same boundaries as the visible icons. Solving a
+    /// monotone function avoids feedback from the previous frame's centres.
+    static func cursor(at along: CGFloat, side: HotchPrefs.EdgeSide, count: Int, amount: CGFloat,
+                       base: CGSize, canvas: CGSize, anchor: CGFloat) -> CGFloat {
+        guard count > 1 else { return 0 }
+        let bottom = side == .bottom
+        if amount == 0 {
+            let margin = bottom ? canvas.width - base.width : canvas.height - base.height
+            let value = (along - margin / 2 - anchor - RailGeometry.center(0, bottom: bottom)) / RailGeometry.slot
+            return min(CGFloat(count - 1), max(0, value))
+        }
+        var lo: CGFloat = 0, hi = CGFloat(count - 1)
+        for _ in 0..<12 {
+            let x = (lo + hi) / 2
+            let row = RailWave(lens: RailLens(position: x, amount: amount), count: count, bottom: bottom)
+            func center(_ index: Int) -> CGFloat {
+                let p = row.position(row.cells[index], side: side, base: base, canvas: canvas, anchor: anchor)
+                return bottom ? p.x : p.y
+            }
+            let i = Int(x)
+            let target = center(i) + (center(i + 1) - center(i)) * (x - CGFloat(i))
+            if along < target { hi = x } else { lo = x }
+        }
+        return (lo + hi) / 2
+    }
+
+    func contains(_ point: CGPoint, side: HotchPrefs.EdgeSide, base: CGSize, canvas: CGSize,
+                  anchor: CGFloat = 0, tracking: Bool = false) -> Bool {
+        let bottom = side == .bottom
+        let along = bottom ? point.x : point.y
+        let depth = bottom ? canvas.height - point.y : side == .right ? canvas.width - point.x : point.x
+        let length = (bottom ? base.width : base.height) + extensionLength
+        let middle = (bottom ? canvas.width : canvas.height) / 2 +
+            offset(bottom: bottom, base: base, canvas: canvas, anchor: anchor)
+        guard abs(along - middle) <= length / 2 else { return false }
+        let thickness = bottom ? base.height : base.width
+        if depth <= thickness { return true }
+        // Keep the lens alive between icons, but don't catch clicks there.
+        if tracking, let largest = cells.map(\.radius).max(),
+           depth <= thickness / 2 - Self.diameter(bottom: bottom) / 2 + largest * 2 + 6 { return true }
+        return cells.contains { cell in
+            let p = position(cell, side: side, base: base, canvas: canvas, anchor: anchor)
+            return hypot(point.x - p.x, point.y - p.y) <= cell.radius + 2.7 * cell.artworkScale
         }
     }
 }

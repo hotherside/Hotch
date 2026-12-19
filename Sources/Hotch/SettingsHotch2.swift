@@ -200,7 +200,7 @@ private struct RailHoverControls: View {
 
     private var magnification: String {
         let growth = RailLens.growth(level: prefs.dialMagnification)
-        return growth == 0 ? "Off" : String(format: "%.1f×", 1 + growth)
+        return growth == 0 ? "Off" : Double(1 + growth).formatted(.number.precision(.fractionLength(0...2))) + "×"
     }
 
     var body: some View {

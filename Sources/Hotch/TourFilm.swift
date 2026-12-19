@@ -168,12 +168,12 @@ enum TourFilm {
                 let tab = rail.restingFrame
                 if side == .bottom {
                     crop.origin = CGPoint(x: tab.midX - 235, y: screen.frame.minY)
-                    pointer.dock = CGRect(x: tab.maxX + 32, y: tab.minY, width: crop.width, height: tab.height)
+                    pointer.dock = CGRect(x: tab.maxX + 82, y: tab.minY, width: crop.width, height: tab.height)
                 } else {
                     crop.origin.x = side == .right ? tab.maxX - crop.width : tab.minX
                     crop.origin.y = RailGeometry.cardAttachment(
                         rail: tab, visible: screen.visibleFrame, side: side == .right ? .right : .left,
-                        maximumHeight: CardMetrics.maxHeight) + 56 - crop.height
+                        maximumHeight: CardMetrics.maxHeight) + 80 - crop.height
                 }
                 print("filming \(side): \(rail.state.readouts), \(tab)")
             }
@@ -226,8 +226,10 @@ enum TourFilm {
             let name = placement.rawValue
             let bottom = placement == .bottom
             func dial(_ index: Int) -> CGPoint {
-                let center = RailGeometry.center(index, bottom: bottom)
-                return bottom ? CGPoint(x: tab.minX + center + 4, y: tab.midY - 10)
+                let lens = RailLens(position: CGFloat(index), amount: RailLens.growth(level: rail.state.magnificationLevel))
+                let wave = RailWave(lens: lens, count: rail.state.readouts.count, bottom: bottom)
+                let center = wave.cells[index].center - wave.extensionLength / 2
+                return bottom ? CGPoint(x: tab.minX + center, y: tab.midY - 10)
                     : CGPoint(x: tab.midX + (placement == .right ? 13 : -13), y: tab.maxY - center)
             }
             let last = rail.state.readouts.count - 1
