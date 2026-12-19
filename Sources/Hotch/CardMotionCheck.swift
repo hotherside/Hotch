@@ -477,6 +477,37 @@ enum CardMotionCheck {
             wait(0.65)
             check("\(side): leaving restores the same footprint", !open && rail.panel.frame == initial)
         }
+        check("hover enlargement is opt-in", !prefs.enlargeOnHover)
+        prefs.enlargeOnHover = true
+        for side in [HotchPrefs.EdgeSide.right, .left, .bottom] {
+            script.point = CGPoint(x: -10_000, y: -10_000)
+            prefs.edgeSide = side
+            rail.refreshPlacement()
+            wait(0.7)
+            // AppKit snaps the calculated fractional display offset to a
+            // physical pixel. Compare the two actual windows on that grid.
+            let base = rail.panel.frame
+            let target = rail.restingFrame
+            check("\(side): starts at the requested position",
+                  base.size == target.size && abs(base.minX - target.minX) < 1 && abs(base.minY - target.minY) < 1,
+                  "window \(base), target \(target)")
+            script.point = CGPoint(x: base.midX, y: base.midY)
+            wait(0.68)
+            let grown = rail.panel.frame
+            let extra: CGFloat = side == .bottom || HMotion.reduceMotion ? 0 : 6
+            check("\(side): hover keeps the outside edge and vertical position",
+                  open && grown.width == base.width + extra && grown.height == base.height
+                  && grown.midY == base.midY && (side == .right ? grown.maxX == base.maxX : grown.minX == base.minX),
+                  "open \(open), window \(grown), resting \(base)")
+            let gap = side == .bottom ? card.frame.minY - grown.maxY
+                : side == .right ? grown.minX - card.frame.maxX : card.frame.minX - grown.maxX
+            check("\(side): the card clears the hover size", gap >= RailGeometry.cardGap - 1)
+            script.point = CGPoint(x: -10_000, y: -10_000)
+            wait(0.75)
+            check("\(side): leaving releases the extra width", !open && rail.panel.frame == base,
+                  "open \(open), window \(rail.panel.frame), resting \(base)")
+        }
+        prefs.enlargeOnHover = false
         rail.stop()
         wait(0.3)
     }

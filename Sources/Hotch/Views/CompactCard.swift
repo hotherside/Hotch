@@ -289,6 +289,7 @@ struct CompactCard: View {
 // MARK: - Mac
 
 struct CompactMac: View {
+    @Environment(\.usageDisplayMode) private var mode
     @ObservedObject var system: SystemMonitor
     let nav: SectionNav
     @State private var demandClient = "compact-mac-\(UUID().uuidString)"
@@ -297,15 +298,15 @@ struct CompactMac: View {
         VStack(spacing: 8) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 if let snap = system.latest {
-                    big(.cpu, "CPU", "\(SysFmt.percent(snap.cpu.total))", "%", SysFmt.temp(snap.thermal.cpuTempC)) {
-                        Sparkline(values: system.cpuHistory, maxValue: 100, color: HP.cpu, lineWidth: 1.3,
-                                  secondary: system.systemCPUHistory)
+                    big(.cpu, mode == .used ? "CPU" : "CPU idle", "\(SysFmt.percent(mode.meterPercent(snap.cpu.total)))", "%", SysFmt.temp(snap.thermal.cpuTempC)) {
+                        Sparkline(values: system.cpuHistory.map(mode.resourcePercent), maxValue: 100, color: HP.cpu, lineWidth: 1.3,
+                                  secondary: mode == .used ? system.systemCPUHistory : nil)
                     }
                     big(.gpu, "GPU", snap.gpu.map { SysFmt.percent($0.utilization) } ?? "—", "%",
                         SysFmt.temp(snap.thermal.gpuTempC)) {
                         Sparkline(values: system.gpuHistory, maxValue: 100, color: HP.gpu, lineWidth: 1.3)
                     }
-                    big(.memory, "Memory", SysFmt.gigabytes(snap.memory.usedBytes), "GB", nil) {
+                    big(.memory, mode == .used ? "Memory" : "RAM left", SysFmt.gigabytes(mode.memoryBytes(snap.memory)), "GB", nil) {
                         let pressure = snap.memory.pressure == .normal ? "normal" : (snap.memory.pressure == .warning ? "raised" : "high")
                         VStack(spacing: 4) {
                             MemoryBar(memory: snap.memory, height: 5)

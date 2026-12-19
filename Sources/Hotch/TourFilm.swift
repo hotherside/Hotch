@@ -154,6 +154,7 @@ enum TourFilm {
             var crop = region
             if placements {
                 pointer.placement = side
+                prefs.enlargeOnHover = true
                 prefs.railFinish = side == .right ? .black : side == .left ? .white : .liquidGlass
                 pointer.point = CGPoint(x: -10_000, y: -10_000)
                 prefs.railReadouts = side == .right ? [.claude] : side == .left

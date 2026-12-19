@@ -198,7 +198,7 @@ struct PanelChromeView: View {
             if let cpu = system.latest?.cpu.total {
                 Rectangle().fill(HP.track).frame(width: 1, height: 11)
                 Text("CPU").foregroundStyle(HP.text3)
-                Text("\(SysFmt.percent(cpu))%")
+                Text("\(SysFmt.percent(mode.meterPercent(cpu)))%")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .foregroundStyle(HP.text)
                     .monospacedDigit()

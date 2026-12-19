@@ -77,6 +77,9 @@ final class HotchPrefs: ObservableObject {
     @Published var railFinish: RailFinish {
         didSet { defaults.set(railFinish.rawValue, forKey: Keys.railFinish) }
     }
+    @Published var enlargeOnHover: Bool {
+        didSet { defaults.set(enlargeOnHover, forKey: Keys.enlargeOnHover) }
+    }
 
     enum RailStyle: String, CaseIterable {
         case detailed, minimal
@@ -145,6 +148,7 @@ final class HotchPrefs: ObservableObject {
         advancedSensors = defaults.object(forKey: Keys.sensors) as? Bool ?? true
         railStyle = defaults.string(forKey: Keys.railStyle).flatMap(RailStyle.init(rawValue:)) ?? .detailed
         railFinish = defaults.string(forKey: Keys.railFinish).flatMap(RailFinish.init(rawValue:)) ?? .liquidGlass
+        enlargeOnHover = defaults.bool(forKey: Keys.enlargeOnHover)
         anchor = (defaults.string(forKey: Keys.anchor)).flatMap(Anchor.init(rawValue:)) ?? .edge
         edgeSide = (defaults.string(forKey: Keys.edgeSide)).flatMap(EdgeSide.init(rawValue:)) ?? .right
         edgeOffset = defaults.object(forKey: Keys.edgeOffset) as? Double ?? 0.38
@@ -170,6 +174,7 @@ final class HotchPrefs: ObservableObject {
         static let sensors = "advancedSensors"
         static let railStyle = "railStyle"
         static let railFinish = "railFinish"
+        static let enlargeOnHover = "enlargeOnHover"
         static let anchor = "anchor"
         static let edgeSide = "edgeSide"
         static let edgeOffset = "edgeOffset"

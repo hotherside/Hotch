@@ -195,15 +195,16 @@ struct HomeUsageTile: View {
 
 /// CPU, memory and thermals: the three readings worth a glance.
 struct HomeMacTiles: View {
+    @Environment(\.usageDisplayMode) private var mode
     @ObservedObject var system: SystemMonitor
     let nav: SectionNav
 
     var body: some View {
         HStack(spacing: 0) {
             if let snap = system.latest {
-                reading("CPU", "\(SysFmt.percent(snap.cpu.total))%", leading: 0) { nav.openDetail(.cpu) }
+                reading(mode.cpuLabel, "\(SysFmt.percent(mode.meterPercent(snap.cpu.total)))%", leading: 0) { nav.openDetail(.cpu) }
                 Divider().frame(height: 25)
-                reading("Memory", "\(SysFmt.percent(snap.memory.usedPercent))%",
+                reading(mode.memoryLabel, snap.memory.totalBytes > 0 ? "\(SysFmt.percent(mode.meterPercent(snap.memory.usedPercent)))%" : "—",
                         tint: snap.memory.pressure == .normal ? HP.text : HP.pressure(snap.memory.pressure)) {
                     nav.openDetail(.memory)
                 }

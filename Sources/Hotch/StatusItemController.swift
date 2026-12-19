@@ -300,11 +300,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private var systemReadouts: String {
         let prefs = HotchPrefs.shared
         guard prefs.wantsMenuBarSystem, let snap = system.latest else { return "" }
+        let mode = AppSettings.shared.displayMode
         var parts: [String] = []
-        if prefs.menuBarCPU { parts.append("CPU \(SysFmt.percent(snap.cpu.total))%") }
+        if prefs.menuBarCPU { parts.append("CPU \(SysFmt.percent(mode.meterPercent(snap.cpu.total)))%") }
         if prefs.menuBarMemory, snap.memory.totalBytes > 0 {
-            let used = Double(snap.memory.usedBytes) / Double(snap.memory.totalBytes) * 100
-            parts.append("MEM \(SysFmt.percent(used))%")
+            let shown = mode.meterPercent(snap.memory.usedPercent)
+            parts.append("MEM \(SysFmt.percent(shown))%")
         }
         if prefs.menuBarNetwork {
             parts.append("↓\(SysFmt.rateShort(snap.network.downBytesPerSecond)) ↑\(SysFmt.rateShort(snap.network.upBytesPerSecond))")

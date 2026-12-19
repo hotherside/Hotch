@@ -18,7 +18,9 @@ The app reads provider credentials or local client status from the current user'
 
 The edge, floating and menu bar cards use `CompactCard`. Home and the edge tab show each provider's most consumed window. Selecting a provider on Home or a window on AI opens the provider detail. Selecting another window switches the chart while preserving the return destination. Reselecting AI shows all providers.
 
-The detailed edge tab keeps its 40-point width on hover. The side shoulders and Dock corner radii ease on hover within fixed bounds. Each percentage uses a 280° open dial with an endpoint dot. The dot and the reading stay aligned as the contour changes. Reduce Motion keeps both contours still. Run `--render-placements <directory>` with demo data to review the right edge, left edge and Dock in sequence.
+The Detailed edge tab stays 40 points wide by default. With `HotchPrefs.enlargeOnHover`, it widens inward to 46 points, using the same frame for the card attachment and pointer corridor. The window contracts after the exit animation. Minimal and the Dock keep fixed bounds. The side shoulders and Dock corner radii ease on hover. Each percentage uses a 280° open dial with an endpoint dot. The dot and the reading stay aligned as the contour changes. Reduce Motion keeps both contours still. Run `--render-placements <directory>` with demo data to review the right edge, left edge and Dock in sequence.
+
+`UsageDisplayMode` converts busy CPU and Memory Used for display only. Remaining uses idle CPU and total memory minus Memory Used, so reclaimable cache is included. Stored samples, per-process figures and memory pressure retain their original meaning.
 
 `HotchPrefs.railFinish` defaults to Liquid Glass. White and Black set the appearance on the edge panel, its alert and the card opened from it. A solid fill bypasses glass, edge strokes and hover tint. Opening the shared card from another anchor restores the system appearance. The tab style, placement and readouts are independent.
 
