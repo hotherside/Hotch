@@ -78,12 +78,17 @@ enum RailGeometryCheck {
             for lift: CGFloat in [0, 0.5, 1, 1.1] {
                 let right = EdgeTabShape(right: true, taper: RailGeometry.taper, lift: lift).path(in: bounds)
                 let left = EdgeTabShape(right: false, taper: RailGeometry.taper, lift: lift).path(in: bounds)
-                check("\(count) readouts: mirrored shoulders stay fixed at lift \(lift)",
-                      right.boundingRect.intersection(bounds) == bounds &&
-                      left.boundingRect.intersection(bounds) == bounds &&
-                      (0...Int(bounds.height)).allSatisfy { y in
-                          left.contains(CGPoint(x: 7, y: y)) == right.contains(CGPoint(x: 33, y: y))
-                      })
+                // Compare every Bézier control point. Sampling a vertical line
+                // with Path.contains depends on OS-specific edge rounding.
+                let label = "\(count) readouts at lift \(lift)"
+                var mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: bounds.width, ty: 0)
+                let reflected = right.cgPath.copy(using: &mirror)
+                check("\(label): shoulders are mirror images", reflected == left.cgPath)
+                // The one-point overhang closes the glass outside the screen.
+                check("\(label): right edge stays fixed", right.cgPath.boundingBox ==
+                      CGRect(x: 0, y: 0, width: bounds.width + 1, height: bounds.height))
+                check("\(label): left edge stays fixed", left.cgPath.boundingBox ==
+                      CGRect(x: -1, y: 0, width: bounds.width + 1, height: bounds.height))
             }
             check("\(count) readouts: alerts follow centred Dock readings",
                   RailGeometry.center(0, bottom: true) + RailGeometry.center(count - 1, bottom: true)
