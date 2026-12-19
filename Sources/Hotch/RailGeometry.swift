@@ -104,7 +104,9 @@ struct RailLens: Equatable {
             let delta = (from - to) * exp(-dt / tau)
             return abs(delta) < 0.001 ? to : to + delta
         }
-        let next = ease(amount, growth, growth > amount ? 0.049 : 0.060)
+        // Leave enough time for the idle poll and one display frame.
+        // Even from 3×, the tail reaches rest in under 350 ms.
+        let next = ease(amount, growth, growth > amount ? 0.049 : 0.045)
         guard next > 0 else { return Self() }
         let cursor = target ?? position
         return Self(position: amount == 0 ? cursor : ease(position, cursor, 0.032), amount: next)

@@ -550,7 +550,8 @@ enum CardMotionCheck {
                 let placed = card.frame
                 let gap = bottom ? placed.minY - base.maxY : side == .right ? base.minX - placed.maxX : placed.minX - base.maxX
                 check("\(tag): click opens beside the resting tab", open && !card.pinned &&
-                      gap >= RailGeometry.cardGap - 1 && rail.state.lens.amount == 0)
+                      gap >= RailGeometry.cardGap - 1 && rail.state.lens.amount == 0,
+                      "open \(open), pinned \(card.pinned), gap \(gap), magnification above rest \(rail.state.lens.amount)")
                 script.point = CGPoint(x: placed.midX, y: placed.midY)
                 observe(0.36)
                 check("\(tag): card remains open on entry", open && card.frame.origin == placed.origin)

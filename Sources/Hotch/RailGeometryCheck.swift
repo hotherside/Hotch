@@ -137,6 +137,13 @@ enum RailGeometryCheck {
         var leaving = reversing
         for _ in 0..<40 { leaving = leaving.following(nil, level: 6, elapsed: 1 / 60) }
         check("exiting stops the animation at rest", leaving == RailLens())
+        for hz in [60, 120] {
+            var exiting = RailLens(position: 2, amount: RailWave.maxGrowth)
+            for _ in 0..<(hz * 35 / 100) {
+                exiting = exiting.following(nil, level: RailLens.levels.upperBound, elapsed: 1 / Double(hz))
+            }
+            check("3x releases fully within 350 ms at \(hz) Hz", exiting == RailLens())
+        }
         let saved = RailGeometry.count
         defer { RailGeometry.count = saved }
         for count in 1...RailGeometry.maxCount {

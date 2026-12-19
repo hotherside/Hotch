@@ -765,6 +765,9 @@ final class RailController {
 
     func expand(pinned: Bool = false) {
         set(.expanded)
+        // Begin yielding to the card on this click, even if the display
+        // link stopped while the pointer rested on a magnified dial.
+        follow(nil)
         let side = state.side
         card.pinned = pinned
         let edge: RailGeometry.Side = side == .bottom ? .bottom : (side == .right ? .right : .left)
