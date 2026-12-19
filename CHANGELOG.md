@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.2
+
+- **Magnify individual dials.** Move the pointer along the Detailed tab or the bar beside the Dock. Each reading grows as you approach it and settles back when you move into the card.
+- **Fixed a jump and gap at the screen edge.** The tab stays flush with the bezel throughout the animation. The card and click area stay in place.
+- **Your hover preference carries over.** The setting is now called **Magnify dials on hover** in Settings → Where Hotch lives. Reduce Motion keeps the dials still.
+
 ## 2.7.1
 
 - **One setting for plan usage, CPU and RAM.** Choose Used or Remaining in Settings → Display → Meters show. Remaining shows idle CPU and the memory left after subtracting Memory Used, including reclaimable cache. The numbers, dials and charts follow your choice. Memory pressure still comes from macOS.

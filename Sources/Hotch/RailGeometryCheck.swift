@@ -70,6 +70,38 @@ enum RailGeometryCheck {
                     && hypot(p.x, p.y) - 3.5 > 8
             })
         }
+        for dock in [false, true] {
+            let label = dock ? "Dock" : "side"
+            let frame = CGRect(x: -400, y: -256, width: dock ? 200 : 40, height: dock ? 44 : 216)
+            func position(_ point: CGPoint) -> CGFloat? {
+                RailGeometry.dialPosition(at: point, in: frame, bottom: dock, count: 4)
+            }
+            check("\(label): slot centres are stable on a secondary display", (0..<4).allSatisfy { i in
+                let c = RailGeometry.center(i, bottom: dock)
+                return position(dock ? CGPoint(x: frame.minX + c, y: frame.midY)
+                                     : CGPoint(x: frame.midX, y: frame.maxY - c)) == CGFloat(i)
+            })
+            check("\(label): empty padding and adjacent windows don't magnify",
+                  position(frame.origin) == nil && position(CGPoint(x: frame.maxX + 1, y: frame.midY)) == nil)
+            func lens(_ i: Int, _ position: CGFloat?) -> RailDialHover {
+                RailDialHover(index: i, position: position, bottom: dock)
+            }
+            check("\(label): exits return to identity", lens(0, nil).scale == 1 && lens(0, nil).offset == .zero)
+            check("\(label): centred dial leads with a gentle falloff",
+                  lens(0, 0).scale > lens(1, 0).scale && lens(1, 0).scale > 1 && lens(2, 0).scale == 1)
+            check("\(label): magnification crosses the boundary continuously",
+                  lens(0, 0.5).scale == lens(1, 0.5).scale &&
+                  abs(lens(0, 0.499).scale - lens(0, 0.501).scale) < 0.001)
+            check("\(label): adjacent dials and labels have room throughout a sweep", (0...300).allSatisfy { step in
+                let cursor = CGFloat(step) / 100
+                return (0..<3).allSatisfy { index in
+                    let a = lens(index, cursor), b = lens(index + 1, cursor)
+                    let gap = dock ? b.offset.width - a.offset.width : b.offset.height - a.offset.height
+                    let extent: CGFloat = dock ? 17 : 21
+                    return RailGeometry.slot + gap > extent * (a.scale + b.scale)
+                }
+            })
+        }
         let saved = RailGeometry.count
         defer { RailGeometry.count = saved }
         for count in 1...RailGeometry.maxCount {
