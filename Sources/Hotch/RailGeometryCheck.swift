@@ -81,41 +81,61 @@ enum RailGeometryCheck {
                 return position(dock ? CGPoint(x: frame.minX + c, y: frame.midY)
                                      : CGPoint(x: frame.midX, y: frame.maxY - c)) == CGFloat(i)
             })
-            check("\(label): empty padding and adjacent windows don't magnify",
-                  position(frame.origin) == nil && position(CGPoint(x: frame.maxX + 1, y: frame.midY)) == nil)
-            func lens(_ i: Int, _ position: CGFloat?, level: Int = RailDialHover.levels.upperBound) -> RailDialHover {
-                RailDialHover(index: i, position: position, bottom: dock, level: level)
+            check("\(label): extended end caps still belong to the nearest dial",
+                  position(frame.origin) == (dock ? 0 : 3) &&
+                  position(CGPoint(x: frame.maxX, y: frame.maxY)) == (dock ? 3 : 0))
+            let levels = RailLens.levels.map { 1 + RailLens.growth(level: $0) }
+            check("\(label): Off to 1.8x, with a visible 1.6x standard lift",
+                  levels.first == 1 && levels.last == 1.8 && levels[RailLens.standardLevel] == 1.6 &&
+                  zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 })
+            check("\(label): resting and hover sizes are independent", RailLens.sizes.allSatisfy { step in
+                let scale = RailLens.scale(size: step)
+                let large = CGRect(origin: frame.origin, size: CGSize(width: frame.width * scale, height: frame.height * scale))
+                let center = RailGeometry.center(2, bottom: dock) * scale
+                let p = dock ? CGPoint(x: large.minX + center, y: large.midY)
+                             : CGPoint(x: large.midX, y: large.maxY - center)
+                let slot = RailGeometry.dialPosition(at: p, in: large, bottom: dock, count: 4, scale: scale)
+                return abs((slot ?? -1) - 2) < 0.001
+            })
+            func wave(_ cursor: CGFloat) -> RailWave {
+                RailWave(lens: RailLens(position: cursor, amount: 0.8), count: 4, bottom: dock)
             }
-            let levels = RailDialHover.levels.map { lens(0, 0, level: $0).scale }
-            check("\(label): Off leaves every dial in place", lens(1, 0, level: 0) == lens(1, nil) && levels.first == 1)
-            check("\(label): slider grows steadily and retains the previous scale",
-                  zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 } &&
-                  levels[RailDialHover.standardLevel] == (dock ? 1.09 : 1.16))
-            check("\(label): largest setting fits the fixed tab", levels.last == (dock ? 1.11 : 1.20))
-            check("\(label): exits return to identity", lens(0, nil).scale == 1 && lens(0, nil).offset == .zero)
+            let leading = wave(0).cells
             check("\(label): centred dial leads with a gentle falloff",
-                  lens(0, 0).scale > lens(1, 0).scale && lens(1, 0).scale > 1 && lens(2, 0).scale == 1)
+                  leading[0].scale > leading[1].scale && leading[1].scale > 1 && leading[2].scale == 1)
             check("\(label): magnification crosses the boundary continuously",
-                  lens(0, 0.5).scale == lens(1, 0.5).scale &&
-                  abs(lens(0, 0.499).scale - lens(0, 0.501).scale) < 0.001)
-            check("\(label): adjacent dials and labels have room throughout a sweep", (0...300).allSatisfy { step in
-                let cursor = CGFloat(step) / 100
-                return (0..<3).allSatisfy { index in
-                    let a = lens(index, cursor), b = lens(index + 1, cursor)
-                    let gap = dock ? b.offset.width - a.offset.width : b.offset.height - a.offset.height
-                    let extent: CGFloat = dock ? 17 : 21
-                    return RailGeometry.slot + gap > extent * (a.scale + b.scale)
-                }
+                  wave(0.5).cells[0].scale == wave(0.5).cells[1].scale &&
+                  abs(wave(0.499).cells[0].scale - wave(0.501).cells[0].scale) < 0.004)
+            check("\(label): the wave fits and readings stay apart at maximum growth", (0...300).allSatisfy { step in
+                let layout = wave(CGFloat(step) / 100)
+                return layout.extensionLength <= 53 && layout.rise <= 36 &&
+                    zip(layout.cells, layout.cells.dropFirst()).allSatisfy { a, b in
+                        b.center - a.center > (dock ? 17 : 21) * (a.scale + b.scale)
+                    }
             })
         }
+        func sweep(hz: Int) -> RailLens {
+            var lens = RailLens()
+            for _ in 0..<(hz / 10) { lens = lens.following(3, level: 6, elapsed: 1 / Double(hz)) }
+            return lens
+        }
+        let fast = sweep(hz: 120), normal = sweep(hz: 60)
+        check("different refresh rates agree on entry", abs(fast.amount - normal.amount) < 0.001 &&
+              fast.position == 3 && fast.amount > 0.5 && fast.amount < 0.6)
+        let reversing = fast.following(0, level: 6, elapsed: 1 / 120)
+        check("rapid reversal moves continuously", reversing.position < 3 && reversing.position > 2)
+        var leaving = reversing
+        for _ in 0..<40 { leaving = leaving.following(nil, level: 6, elapsed: 1 / 60) }
+        check("exiting stops the animation at rest", leaving == RailLens())
         let saved = RailGeometry.count
         defer { RailGeometry.count = saved }
         for count in 1...RailGeometry.maxCount {
             RailGeometry.count = count
             let bounds = CGRect(x: 0, y: 0, width: RailGeometry.width, height: RailGeometry.height)
             for lift: CGFloat in [0, 0.5, 1, 1.1] {
-                let right = EdgeTabShape(right: true, taper: RailGeometry.taper, lift: lift).path(in: bounds)
-                let left = EdgeTabShape(right: false, taper: RailGeometry.taper, lift: lift).path(in: bounds)
+                let resting = RailWave(lens: RailLens(), count: count, bottom: false)
+                let right = RailSurface(side: .right, base: bounds.size, wave: resting, lift: lift).path(in: bounds)
+                let left = RailSurface(side: .left, base: bounds.size, wave: resting, lift: lift).path(in: bounds)
                 // Compare every Bézier control point. Sampling a vertical line
                 // with Path.contains depends on OS-specific edge rounding.
                 let label = "\(count) readouts at lift \(lift)"

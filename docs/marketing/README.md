@@ -10,7 +10,7 @@ Filmed from the real app's own windows with `Hotch --render-tour` (see [Showcase
 |---|---|
 | `video/hotch-tour.mp4` | The full tour: a dark take, then a light one; 37.8 s, 1520 x 1200, 30 fps, silent |
 | `video/hotch-tour.gif` | The README cut: the dark take; 18.9 s, 960 px, 15 fps |
-| `video/hotch-placements.gif` | Browse magnified dials and pause to open the card in Black on the right edge, White on the left and Liquid Glass beside an illustrative Dock. Recorded with `--render-placements` on demo data |
+| `video/hotch-placements.gif` | Browse magnified dials and click to open the card in Black on the right edge, White on the left and Liquid Glass beside an illustrative Dock. Recorded with `--render-placements` on demo data |
 
 ## Screenshots and brand
 

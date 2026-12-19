@@ -10,20 +10,20 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 > **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
 
-## New in 2.7.3
+## New in 2.7.4
 
-Move across the dials to read them one at a time. The card waits until you pause on one dial for **0.8 seconds**. Moving to another dial restarts the wait. A click opens and pins the card immediately.
+Hover to read the dials for as long as you like. **Click the tab to open the card.** Move into the card to keep reading. Move away, click outside, click the tab again or press Escape to close it.
 
 In **Settings → Where Hotch lives → Screen edge**, choose **Detailed** on either side or place Hotch beside the Dock.
 
-- **Magnification** adjusts how much the closest dial grows, from Off to Large. The tab stays fixed. Reduce Motion keeps the dials still.
-- **Card delay** adjusts the wait from 0.2 to 1.5 seconds. Slide all the way to **Click only** to browse without opening the card.
+- **Size** adjusts the resting dials and labels from 80% to 160%. The original size is 100%.
+- **Magnification** ranges from Off to 1.8×. At 1.6×, the dial under the pointer grows by 60% as its neighbours ease aside. Drag the slider to preview the effect on the tab. Reduce Motion keeps the dials still.
 
 Choose **Used** or **Remaining** once in **Settings → Display → Meters show**. It applies to plan usage, CPU and RAM. With Remaining, 24% CPU use shows as 76% idle, and 59% memory use shows as 41% left. Memory left includes reclaimable cache. Pressure warnings still follow macOS.
 
 Open Claude or Codex to compare plan windows, see when each resets and check an estimate against your actual usage. Select a window for the last 90 minutes in five-minute intervals. Missing readings leave a gap in the chart.
 
-Click an open card’s tab to pin it. Click the tab again, click outside or press Escape to close.
+Use **⌥⌘H** to keep the card open while your pointer is elsewhere. The shortcut can be switched off in Settings.
 
 In **Settings → Where Hotch lives**, choose **Screen edge**. Under **Appearance**, select **White**, **Black** or **Liquid Glass**. The tab, its card and its alerts share the finish on either side or by the Dock. Black stays pure black all the way to the bezel, including on hover.
 
@@ -78,13 +78,13 @@ Native view snapshots with demo data, one per tab, then the Update button and an
 
 ## Install
 
-Download `Hotch-2.7.3.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
+Download `Hotch-2.7.4.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
 
 Hotch is signed with a Developer ID and notarised by Apple, so it opens like any other app. A short welcome helps you choose where it lives, then points to it.
 
 From 2.4.0, Hotch updates itself. Once a day it checks for a new version and shows what changed, with Install, Remind Me Later and Skip This Version. While an update is waiting, the card's footer carries an Update button. To have updates download and install on their own instead, or to stop checking, use **Settings → App updates**; automatic installs wait until the card is closed and no Focus timer or Backpack session is running. Hotch 2.3.0 and earlier cannot update themselves: download the latest version once more and later ones arrive in the app.
 
-To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.7.3.dmg` with the SHA-256 shown next to the file on the release page.
+To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.7.4.dmg` with the SHA-256 shown next to the file on the release page.
 
 Prefer to build it yourself? See [Build from source](#build-from-source).
 
@@ -94,7 +94,7 @@ Prefer to build it yourself? See [Build from source](#build-from-source).
 
 Linux has a separate Rust backend and GNOME Shell frontend. It now includes Settings, top-bar/pill/orb/screen-edge placements, light/dark appearance, Focus, and optional in-memory clipboard history on GNOME 48–50. Other Linux desktops use a simpler tray with shared preferences through `hotch settings`. It supports Claude and Codex; macOS-specific integration and additional providers remain unavailable. See the [Linux installation guide and feature matrix](linux/README.md) for the supported combinations and current limitations.
 
-Hotch 2.7.3 changes the Mac app only. The experimental Linux packages and extension ZIP are available in [2.6.1](https://github.com/hotherside/Hotch/releases/tag/v2.6.1).
+Hotch 2.7.4 changes the Mac app only. The experimental Linux packages and extension ZIP are available in [2.6.1](https://github.com/hotherside/Hotch/releases/tag/v2.6.1).
 
 ### macOS
 

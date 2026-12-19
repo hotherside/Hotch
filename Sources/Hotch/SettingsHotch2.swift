@@ -53,9 +53,7 @@ struct HotchMoreSettings: View {
                 if prefs.edgeSide == .bottom || prefs.railStyle == .detailed {
                     RailHoverControls(prefs: prefs)
                         .padding(.top, 12)
-                    note(prefs.cardHoverDelay == nil
-                        ? "Hover to browse the dials. Click to open and pin the card."
-                        : "Pause on a dial to open the card. Moving to another dial restarts the delay. Click to pin.")
+                    note("Hover to magnify. Click to open the card. Move away or click outside to close it.")
                     Text("Show on the tab")
                         .font(.system(size: 12))
                         .padding(.top, 10)
@@ -74,7 +72,7 @@ struct HotchMoreSettings: View {
                         .toggleStyle(.checkbox)
                         .padding(.top, 6)
                 } else {
-                    note("Hover over the handle to open the card. Click to keep it open.")
+                    note("Click the handle to open the card. Move away or click outside to close it.")
                 }
             }
             Toggle("Open the card with ⌥⌘H", isOn: $prefs.shortcutEnabled)
@@ -82,7 +80,7 @@ struct HotchMoreSettings: View {
                 .toggleStyle(.checkbox)
                 .padding(.top, 8)
             if prefs.anchor == .edge {
-                note("Drag the tab to move it. Click again or press Escape to close the card.")
+                note("Drag the tab to move it.")
             }
 
             header("Menu bar").padding(.top, 18)
@@ -201,23 +199,23 @@ private struct RailHoverControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var magnification: String {
-        let growth = RailDialHover.growth(level: prefs.dialMagnification, bottom: prefs.edgeSide == .bottom)
-        return growth == 0 ? "Off" : String(format: "%.2f×", 1 + growth)
+        let growth = RailLens.growth(level: prefs.dialMagnification)
+        return growth == 0 ? "Off" : String(format: "%.1f×", 1 + growth)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 24) {
-                control("Magnification", value: $prefs.dialMagnification, range: RailDialHover.levels,
+                control("Size", value: $prefs.dialSize, range: RailLens.sizes,
+                        reading: "\(Int((RailLens.scale(size: prefs.dialSize) * 100).rounded()))%",
+                        low: "Small", high: "Large")
+                    .help("Set the resting size of the dials and their labels.")
+                control("Magnification", value: $prefs.dialMagnification, range: RailLens.levels,
                         reading: magnification, low: "Off", high: "Large",
                         onEditingChanged: { prefs.previewingMagnification = $0 })
                     .onDisappear { prefs.previewingMagnification = false }
                     .disabled(reduceMotion)
                     .help("Adjust how much each dial grows as you move across the tab.")
-                control("Card delay", value: $prefs.cardDelay, range: HotchPrefs.cardDelaySteps,
-                        reading: prefs.cardHoverDelay.map { String(format: "%.1f s", $0) } ?? "Click only",
-                        low: "0.2 s", high: "Click only")
-                    .help("Choose how long to pause on a dial before the card opens, or open it only on click.")
             }
             if reduceMotion {
                 Text("Reduce Motion is on. Magnification is paused.")
