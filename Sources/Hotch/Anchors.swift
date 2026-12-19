@@ -413,6 +413,12 @@ final class RailState: ObservableObject {
     enum Phase: Equatable { case collapsed, expanded, alert }
     @Published var style: HotchPrefs.RailStyle = .detailed
     @Published var finish: HotchPrefs.RailFinish = .liquidGlass
+    @Published var enlarged = false
+    var size: CGSize {
+        var size = RailController.size(side: side, style: style)
+        if enlarged && !isMinimal && side != .bottom { size.width += 6 }
+        return size
+    }
 
     var isMinimal: Bool { side != .bottom && style == .minimal }
     @Published var phase: Phase = .collapsed
@@ -501,6 +507,7 @@ final class RailController {
     private var slotPolicy = RailSlotPolicy()
     private var focusObservation: AnyCancellable?
     private var readoutObservation: AnyCancellable?
+    private var trimWindow: DispatchWorkItem?
     /// Set by a click that closed the card: hovering waits for the pointer to
     /// leave the tab before it may open the card again.
     private var holdUntilExit = false
@@ -579,12 +586,16 @@ final class RailController {
         if state.readouts != slotPolicy.targets { state.readouts = slotPolicy.targets }
         // One slot per readout: a new count changes the tab's length, so the
         // windows are resized in place, keeping its spot on the edge.
-        guard RailGeometry.count != state.readouts.count || state.style != prefs.railStyle else { return }
+        guard RailGeometry.count != state.readouts.count || state.style != prefs.railStyle else {
+            syncEnlargement()
+            return
+        }
         state.style = prefs.railStyle
         RailGeometry.count = state.readouts.count
         guard dragStart == nil, !landing else { return }
+        syncEnlargement()
         panel.hasShadow = state.side == .bottom
-        panel.setFrame(restingFrame, display: true)
+        panel.setFrame(activeFrame, display: true)
         if state.phase == .alert { showLabel() }
         if state.phase == .expanded { card.reposition() }
         shadow.follow(for: 0.05)
@@ -639,6 +650,31 @@ final class RailController {
         frame(for: Self.size(side: state.side, style: state.style))
     }
 
+    private var activeFrame: CGRect { frame(for: state.size) }
+
+    /// The window makes room before the contour grows and gives it back
+    /// after the ease-out. An idle tab never covers a neighbouring scrollbar.
+    private func syncEnlargement() {
+        let grow = prefs.enlargeOnHover && !state.isMinimal && state.side != .bottom
+            && !landing && dragStart == nil && !holdUntilExit && !HMotion.reduceMotion
+            && (state.phase == .expanded || (state.phase == .collapsed && state.hovering))
+        guard grow != state.enlarged else { return }
+        trimWindow?.cancel()
+        state.enlarged = grow
+        guard !landing, dragStart == nil else { return }
+        if grow || HMotion.reduceMotion {
+            panel.setFrame(activeFrame, display: true)
+        } else {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.state.enlarged, self.dragStart == nil, !self.landing else { return }
+                self.panel.setFrame(self.restingFrame, display: true)
+            }
+            trimWindow = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+        }
+        if card.isShown && state.phase == .expanded { card.reposition() }
+    }
+
     /// The alert's label, for the motion check's pointer.
     var alertLabelFrame: CGRect { label.frame }
 
@@ -667,6 +703,8 @@ final class RailController {
         card.hide()
         label.hide()
         panel.orderOut(nil)
+        trimWindow?.cancel()
+        state.enlarged = false
         state.hovering = false
         holdUntilExit = false
         card.deps.system.setDemand(.idle, for: "rail")
@@ -690,7 +728,7 @@ final class RailController {
         }
         state.side = prefs.edgeSide
         panel.hasShadow = state.side == .bottom
-        panel.setFrame(restingFrame, display: true)
+        panel.setFrame(activeFrame, display: true)
         if state.phase == .alert { showLabel() }
         card.reposition()
         shadow.follow(for: 0.05)
@@ -738,7 +776,7 @@ final class RailController {
                   alignment: side == .bottom ? .bottom : (side == .right ? .topTrailing : .topLeading),
                   showsTabs: true, fromRail: true) { [weak self] size in
             guard let self, let visible = self.screen?.visibleFrame else { return CGRect(origin: .zero, size: size) }
-            let column = self.restingFrame
+            let column = self.activeFrame
             let attachment = RailGeometry.cardAttachment(rail: column, visible: visible, side: edge,
                                                          maximumHeight: CardMetrics.maxHeight)
             return RailGeometry.cardFrame(size: size, rail: column, visible: visible,
@@ -779,6 +817,7 @@ final class RailController {
     private func setHovering(_ over: Bool) {
         guard state.hovering != over else { return }
         state.hovering = over
+        syncEnlargement()
     }
 
     func toggle() {
@@ -803,7 +842,7 @@ final class RailController {
             // Pushing the pointer against the screen edge beside the tab is
             // the quick gesture (the edge is an infinitely deep target);
             // resting on the tab's face opens it a beat later.
-            let tab = restingFrame
+            let tab = activeFrame
             let edge: CGRect
             switch state.side {
             case .right: edge = CGRect(x: screen.frame.maxX - 14, y: tab.minY - 4, width: 14, height: tab.height + 8)
@@ -836,9 +875,9 @@ final class RailController {
             }
         case .expanded:
             setHovering(false)
-            let inside = restingFrame.insetBy(dx: -8, dy: -10).contains(point)
+            let inside = activeFrame.insetBy(dx: -8, dy: -10).contains(point)
                 || (card.isShown && (card.frame.insetBy(dx: -10, dy: -10).contains(point)
-                    || RailGeometry.hoverBridgeContains(point, rail: restingFrame, card: card.frame)))
+                    || RailGeometry.hoverBridgeContains(point, rail: activeFrame, card: card.frame)))
             if inside || card.pinned || card.isEditing {
                 outsideSince = nil
             } else if let since = outsideSince {
@@ -871,6 +910,7 @@ final class RailController {
                                    width: size.width, height: size.height)
                 let grab = CGPoint(x: (mouse.x - shape.minX) / shape.width, y: (mouse.y - shape.minY) / shape.height)
                 dragStart = (grab, state.phase == .expanded, card.pinned)
+                syncEnlargement()
                 setHovering(false)
                 removeClickMonitor()
                 card.hide()
@@ -919,6 +959,7 @@ final class RailController {
     /// on it or the card was opened from the keyboard; otherwise it folds.
     private func land(reopen: Bool, pinned: Bool) {
         landing = true
+        syncEnlargement()
         let phase: RailState.Phase = reopen ? .expanded : .collapsed
         state.phase = phase
         panel.hasShadow = state.side == .bottom
@@ -986,7 +1027,7 @@ final class RailController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let point = self.pointer.location()
-                if !self.restingFrame.contains(point) && !self.card.frame.contains(point) {
+                if !self.activeFrame.contains(point) && !self.card.frame.contains(point) {
                     self.collapse()
                 }
             }
@@ -1021,7 +1062,7 @@ struct RailView: View {
     /// a side.
     private var bottom: Bool { state.side == .bottom }
     private var mode: UsageDisplayMode { settings.displayMode }
-    private var size: CGSize { RailController.size(side: state.side, style: state.style) }
+    private var size: CGSize { state.size }
 
     // MARK: Metrics
 
@@ -1108,6 +1149,7 @@ struct RailView: View {
             if bottom { bar } else { tab }
         }
         .frame(width: size.width, height: size.height)
+        .animation(response, value: state.enlarged)
         .contentShape(Rectangle())
         // Simultaneous, so a drag can start on a section icon too: the whole
         // rail is the handle.
@@ -1202,6 +1244,8 @@ struct RailView: View {
 
     private func readout(_ target: RailSlotPolicy.Target) -> some View {
         sectionVisual(target)
+            .scaleEffect(state.enlarged ? 1.05 : 1)
+            .animation(response, value: state.enlarged)
             .frame(width: readoutWidth, height: RailGeometry.slot)
     }
 
@@ -1211,8 +1255,17 @@ struct RailView: View {
         return values.joined(separator: " \u{00B7} ")
     }
 
-    /// Memory gives the Mac slot its live context. The ring
-    /// is memory used; amber, then red, as the kernel reports pressure.
+    private var memoryPercent: Double? {
+        guard let memory = system.latest?.memory, memory.totalBytes > 0 else { return nil }
+        return mode.meterPercent(memory.usedPercent)
+    }
+
+    private var cpuPercent: Double? {
+        guard let used = system.latest?.cpu.total, used.isFinite else { return nil }
+        return mode.meterPercent(used)
+    }
+
+    /// Pressure remains a warning even when the dial shows available memory.
     private var memoryReadout: some View {
         let memory = system.latest?.memory
         let color: Color = switch memory?.pressure {
@@ -1220,14 +1273,14 @@ struct RailView: View {
         case .warning: HP.amber
         default: HP.text2
         }
-        return readout(memory.map { SysFmt.percent($0.usedPercent) }, unit: "%",
+        return readout(memoryPercent.map(SysFmt.percent), unit: "%",
                        tint: memory?.pressure == .critical ? HP.red : HP.text) {
-            ring(memory.map { $0.usedPercent / 100 }, color: color) { icon("memorychip") }
+            ring(memoryPercent.map { $0 / 100 }, color: color) { icon("memorychip") }
         }
     }
 
     private var cpuReadout: some View {
-        let cpu = system.latest?.cpu.total
+        let cpu = cpuPercent
         return readout(cpu.map { SysFmt.percent($0) }, unit: "%", tint: HP.text) {
             ring(cpu.map { $0 / 100 }, color: HP.cpu) { icon("cpu") }
         }
@@ -1372,9 +1425,9 @@ struct RailView: View {
             let count = sessionStore.sessions.filter { $0.activity <= .shell }.count
             return "\(count) active session\(count == 1 ? "" : "s")" + (needsYou ? ", one needs you" : "")
         case .memory:
-            return system.latest.map { "Memory \(SysFmt.percent($0.memory.usedPercent))% used" } ?? "Memory unavailable"
+            return memoryPercent.map { "Memory \(SysFmt.percent($0))% \(mode.unit)" } ?? "Memory unavailable"
         case .cpu:
-            return system.latest.map { "CPU \(SysFmt.percent($0.cpu.total))%" } ?? "CPU unavailable"
+            return cpuPercent.map { "CPU \(SysFmt.percent($0))% \(mode == .used ? "used" : "idle")" } ?? "CPU unavailable"
         case .focus:
             guard let focus, let time = AnchorFocusClock.readout(focus) else { return "No timer running" }
             return "Focus \(time.value) \(time.caption)"
@@ -1919,7 +1972,8 @@ struct FloatView: View {
     let onDrag: (Bool) -> Void
     let onTap: () -> Void
 
-    @Environment(\.usageDisplayMode) private var mode
+    @ObservedObject private var settings = AppSettings.shared
+    private var mode: UsageDisplayMode { settings.displayMode }
 
     private var corner: Alignment {
         switch (state.growsUp, state.right) {
@@ -1989,11 +2043,11 @@ struct FloatView: View {
                     .shadow(color: statusColor.opacity(0.8), radius: needsYou ? 3 : 0)
                 Text(statusText).foregroundStyle(needsYou ? HP.amber : HP.text)
             }
-            if let memory = system.latest?.memory {
+            if let memory = system.latest?.memory, memory.totalBytes > 0 {
                 divider
                 HStack(spacing: 3) {
                     Text("Mem").foregroundStyle(HP.text3)
-                    Text("\(SysFmt.percent(memory.usedPercent))%")
+                    Text("\(SysFmt.percent(mode.meterPercent(memory.usedPercent)))%")
                         .foregroundStyle(memory.pressure == .critical ? HP.red : HP.text).monospacedDigit()
                 }
             }

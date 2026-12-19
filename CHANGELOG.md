@@ -2,6 +2,11 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.1
+
+- **One setting for plan usage, CPU and RAM.** Choose Used or Remaining in Settings → Display → Meters show. Remaining shows idle CPU and the memory left after subtracting Memory Used, including reclaimable cache. The numbers, dials and charts follow your choice. Memory pressure still comes from macOS.
+- **Enlarge the tab on hover** in Settings → Where Hotch lives. The Detailed side tab can widen toward the card while staying flush with the screen edge. It stays fixed by default. Minimal, the Dock and Reduce Motion keep their original size.
+
 ## 2.7.0
 
 - **Choose White, Black or Liquid Glass** in Settings → Where Hotch lives → Appearance. Black meets the bezel with a pure black edge, even on hover. The tab, its card and its alerts share the same finish.

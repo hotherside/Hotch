@@ -4,6 +4,7 @@ import SwiftUI
 /// detail — a bigger chart and the processes behind the number — and the back
 /// button folds it away again.
 struct MacSection: View {
+    @Environment(\.usageDisplayMode) private var mode
     @ObservedObject var system: SystemMonitor
     let detail: SystemDetailKind?
     let active: Bool
@@ -92,9 +93,9 @@ struct MacSection: View {
 
     private func cpuTile(_ snap: SystemSnapshot) -> some View {
         bigTile(.cpu, title: "CPU") {
-            header("CPU", value: snap.cpu.total, text: SysFmt.percent(snap.cpu.total), unit: "%", color: HP.cpu)
-            Sparkline(values: system.cpuHistory, maxValue: 100, color: HP.cpu,
-                      secondary: system.systemCPUHistory)
+            header(mode.cpuLabel, value: mode.resourcePercent(snap.cpu.total), text: SysFmt.percent(mode.meterPercent(snap.cpu.total)), unit: "%", color: HP.cpu)
+            Sparkline(values: system.cpuHistory.map(mode.resourcePercent), maxValue: 100, color: HP.cpu,
+                      secondary: mode == .used ? system.systemCPUHistory : nil)
                 .frame(height: 44)
             HStack(alignment: .bottom, spacing: 8) {
                 CoreBars(cpu: snap.cpu, height: 14, barWidth: 5)
@@ -123,10 +124,10 @@ struct MacSection: View {
         let m = snap.memory
         return bigTile(.memory, title: "Memory") {
             HStack(alignment: .firstTextBaseline) {
-                Kicker(text: "Memory")
+                Kicker(text: mode.memoryLabel)
                 Spacer(minLength: 4)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    RollingNumber(value: Double(m.usedBytes), text: SysFmt.gigabytes(m.usedBytes),
+                    RollingNumber(value: Double(mode.memoryBytes(m)), text: SysFmt.gigabytes(mode.memoryBytes(m)),
                                   size: 20, color: HP.memory)
                     Text(layout.isPopover ? "GB" : "of \(Int((Double(m.totalBytes) / 1_073_741_824).rounded())) GB")
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(HP.text2)
@@ -268,6 +269,7 @@ struct MacSection: View {
 
 /// Per-core load: performance cores full height, efficiency cores dimmer.
 struct CoreBars: View {
+    @Environment(\.usageDisplayMode) private var mode
     let cpu: CPUReading
     var height: CGFloat = 14
     var barWidth: CGFloat = 5
@@ -277,7 +279,7 @@ struct CoreBars: View {
                 let efficiency = index < cpu.isEfficiencyCore.count ? cpu.isEfficiencyCore[index] : false
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                     .fill(HP.cpu.opacity(efficiency ? 0.5 : 1))
-                    .frame(width: barWidth, height: max(2, height * CGFloat(min(100, max(0, load)) / 100)))
+                    .frame(width: barWidth, height: max(2, height * CGFloat(mode.resourcePercent(load) / 100)))
                     .frame(height: height, alignment: .bottom)
                     .background(alignment: .bottom) {
                         RoundedRectangle(cornerRadius: 1.5, style: .continuous)
@@ -289,14 +291,15 @@ struct CoreBars: View {
         .frame(height: height, alignment: .bottom)
         .animation(HMotion.tick, value: cpu.perCore)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Per-core CPU load")
-        .accessibilityValue(cpu.perCore.enumerated().map { "Core \($0.offset + 1): \(Int($0.element.rounded())) percent" }.joined(separator: ", "))
+        .accessibilityLabel(mode == .used ? "Per-core CPU load" : "Per-core idle CPU")
+        .accessibilityValue(cpu.perCore.enumerated().map { "Core \($0.offset + 1): \(Int(mode.meterPercent($0.element))) percent" }.joined(separator: ", "))
     }
 }
 
 // MARK: - Detail
 
 struct MacDetailView: View {
+    @Environment(\.usageDisplayMode) private var mode
     @ObservedObject var system: SystemMonitor
     let kind: SystemDetailKind
     let layout: SectionLayout
@@ -437,9 +440,9 @@ struct MacDetailView: View {
     private var headline: String {
         guard let s = snap else { return "—" }
         switch kind {
-        case .cpu: return "\(SysFmt.percent(s.cpu.total))%"
+        case .cpu: return "\(SysFmt.percent(mode.meterPercent(s.cpu.total)))% \(mode == .used ? "used" : "idle")"
         case .gpu: return s.gpu.map { "\(SysFmt.percent($0.utilization))%" } ?? "—"
-        case .memory: return "\(SysFmt.gigabytes(s.memory.usedBytes)) GB"
+        case .memory: return "\(SysFmt.gigabytes(mode.memoryBytes(s.memory))) GB \(mode.unit)"
         case .network: return "↓ \(SysFmt.rate(s.network.downBytesPerSecond))"
         case .disk: return "\(Int((Double(s.disk.freeBytes) / 1_073_741_824).rounded())) GB free"
         case .power: return s.power?.systemWatts.map { String(format: "%.1f W", $0) } ?? "—"
@@ -470,9 +473,9 @@ struct MacDetailView: View {
 
     private var legend: String {
         switch kind {
-        case .cpu: return "total · dashed is system"
+        case .cpu: return mode == .used ? "total · dashed is system" : "idle across all cores"
         case .gpu: return "device utilisation"
-        case .memory: return "% of memory in use"
+        case .memory: return mode == .used ? "% of memory in use" : "% of memory left"
         case .network: return "download up · upload down"
         case .disk: return "read up · written down"
         case .power: return "whole-system draw, watts"
@@ -483,12 +486,12 @@ struct MacDetailView: View {
     private var chartView: some View {
         switch kind {
         case .cpu:
-            Sparkline(values: system.cpuHistory, maxValue: 100, color: HP.cpu, lineWidth: 2,
-                      secondary: system.systemCPUHistory)
+            Sparkline(values: system.cpuHistory.map(mode.resourcePercent), maxValue: 100, color: HP.cpu, lineWidth: 2,
+                      secondary: mode == .used ? system.systemCPUHistory : nil)
         case .gpu:
             Sparkline(values: system.gpuHistory, maxValue: 100, color: HP.gpu, lineWidth: 2)
         case .memory:
-            Sparkline(values: system.memoryHistory, maxValue: 100, color: HP.memory, lineWidth: 2)
+            Sparkline(values: system.memoryHistory.map(mode.resourcePercent), maxValue: 100, color: HP.memory, lineWidth: 2)
         case .network:
             MirrorSparkline(above: system.downHistory, below: system.upHistory,
                             aboveColor: HP.down, belowColor: HP.up, lineWidth: 2)

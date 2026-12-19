@@ -29,6 +29,20 @@ enum PlanUsageCheck {
         check("small reversals are not counted twice",
               series([(-8, 15), (-6, 17), (-4, 16), (-2, 17), (0, 18)]).total == 3)
 
+        let used = UsageDisplayMode.used, left = UsageDisplayMode.remaining
+        check("24% busy means 76% idle", used.meterPercent(24) == 24 && left.meterPercent(24) == 76)
+        check("meter rounding stays complementary at ties and boundaries",
+              [-1, 0, 0.5, 28.5, 99.5, 100, 101].allSatisfy {
+                  used.meterPercent($0) + left.meterPercent($0) == 100 && (0...100).contains(left.meterPercent($0))
+              })
+        var memory = MemoryReading(totalBytes: 100, usedBytes: 59, appBytes: 40, wiredBytes: 10,
+                                   compressedBytes: 9, cachedBytes: 30, freeBytes: 11, pressure: .normal,
+                                   pressurePercent: 10, swapUsedBytes: 0, swapTotalBytes: 0)
+        check("RAM left includes reclaimable cache and mirrors the meter",
+              used.memoryBytes(memory) == 59 && left.memoryBytes(memory) == 41
+              && left.meterPercent(memory.usedPercent) == 41)
+        memory.usedBytes = 101
+        check("a transient overshoot cannot underflow RAM left", left.memoryBytes(memory) == 0)
         let usage = Snapshot.demoUsages(now: now)[0]
         let tightest = usage.tightestWindow
         check("home and detail choose the most consumed window", tightest?.shortWindowLabel == "5h")

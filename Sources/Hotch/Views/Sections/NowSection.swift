@@ -321,6 +321,7 @@ struct AgentsStrip: View {
 // MARK: - Mac tiles row
 
 struct MacTilesRow: View {
+    @Environment(\.usageDisplayMode) private var mode
     @ObservedObject var system: SystemMonitor
     let layout: SectionLayout
     let nav: SectionNav
@@ -329,17 +330,17 @@ struct MacTilesRow: View {
         let columns = layout.isPopover ? 3 : 6
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
             if let snap = system.latest {
-                tile(.cpu, label: "CPU", trailing: SysFmt.temp(snap.thermal.cpuTempC)) {
-                    value(snap.cpu.total, "\(SysFmt.percent(snap.cpu.total))", unit: "%")
+                tile(.cpu, label: mode == .used ? "CPU" : "CPU idle", trailing: SysFmt.temp(snap.thermal.cpuTempC)) {
+                    value(mode.resourcePercent(snap.cpu.total), "\(SysFmt.percent(mode.meterPercent(snap.cpu.total)))", unit: "%")
                 } chart: {
-                    Sparkline(values: Array(system.cpuHistory.suffix(30)), maxValue: 100, color: HP.cpu)
+                    Sparkline(values: system.cpuHistory.suffix(30).map(mode.resourcePercent), maxValue: 100, color: HP.cpu)
                 }
                 tile(.gpu, label: "GPU", trailing: SysFmt.temp(snap.thermal.gpuTempC)) {
                     value(snap.gpu?.utilization ?? 0, snap.gpu.map { SysFmt.percent($0.utilization) } ?? "—", unit: "%")
                 } chart: {
                     Sparkline(values: Array(system.gpuHistory.suffix(30)), maxValue: 100, color: HP.gpu)
                 }
-                tile(.memory, label: "Memory", trailing: nil, trailingColor: HP.pressure(snap.memory.pressure),
+                tile(.memory, label: mode == .used ? "Memory" : "RAM left", trailing: nil, trailingColor: HP.pressure(snap.memory.pressure),
                      trailingDot: true) {
                     value(memPercent(snap), SysFmt.percent(memPercent(snap)), unit: "%")
                 } chart: {
@@ -403,7 +404,7 @@ struct MacTilesRow: View {
 
     private func memPercent(_ s: SystemSnapshot) -> Double {
         guard s.memory.totalBytes > 0 else { return 0 }
-        return Double(s.memory.usedBytes) / Double(s.memory.totalBytes) * 100
+        return mode.meterPercent(s.memory.usedPercent)
     }
 
     private func value(_ v: Double, _ text: String, unit: String) -> some View {
@@ -441,20 +442,22 @@ struct MacTilesRow: View {
     }
 }
 
-/// Memory composition, App → Wired → Compressed → Cached, in one hue.
+/// Used is app + wired + compressed. Reclaimable cache counts toward remaining.
 struct MemoryBar: View {
+    @Environment(\.usageDisplayMode) private var mode
     let memory: MemoryReading
     var height: CGFloat = 5
     var body: some View {
         let total = max(1, Double(memory.totalBytes))
-        SegmentBar(segments: [
+        SegmentBar(segments: mode == .remaining ? [
+            .init(fraction: Double(mode.memoryBytes(memory)) / total, color: HP.memory)
+        ] : [
             .init(fraction: Double(memory.appBytes) / total, color: HP.memory),
             .init(fraction: Double(memory.wiredBytes) / total, color: HP.memory.opacity(0.62)),
             .init(fraction: Double(memory.compressedBytes) / total, color: HP.memory.opacity(0.38)),
-            .init(fraction: Double(memory.cachedBytes) / total, color: HP.memory.opacity(0.18)),
         ], height: height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Memory composition")
-        .accessibilityValue("\(SysFmt.bytes(memory.usedBytes)) used of \(SysFmt.bytes(memory.totalBytes)); app \(SysFmt.bytes(memory.appBytes)), wired \(SysFmt.bytes(memory.wiredBytes)), compressed \(SysFmt.bytes(memory.compressedBytes)), cached \(SysFmt.bytes(memory.cachedBytes))")
+        .accessibilityLabel(mode.memoryLabel)
+        .accessibilityValue("\(SysFmt.bytes(mode.memoryBytes(memory))) \(mode.unit) of \(SysFmt.bytes(memory.totalBytes))")
     }
 }

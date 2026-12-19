@@ -351,7 +351,7 @@ struct SettingsView: View {
             }
             .padding(.top, 2)
 
-            Text("Choose consumption or remaining capacity. Warning colors always reflect how close you are to the limit.")
+            Text("Applies to plans, CPU and memory. Remaining shows idle CPU and available memory, including reclaimable cache. Warnings still reflect actual use and memory pressure.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

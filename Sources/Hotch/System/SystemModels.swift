@@ -114,6 +114,28 @@ struct MemoryReading: Sendable {
     var usedPercent: Double { totalBytes > 0 ? Double(usedBytes) / Double(totalBytes) * 100 : 0 }
 }
 
+/// Keep raw samples in use units. Only the presentation changes, so a
+/// preference change also reinterprets existing samples immediately.
+extension UsageDisplayMode {
+    func resourcePercent(_ used: Double) -> Double {
+        let bounded = min(100, max(0, used))
+        return self == .used ? bounded : 100 - bounded
+    }
+
+    /// Round once before taking the complement, including a half-point tie.
+    func meterPercent(_ used: Double) -> Double {
+        resourcePercent(used.rounded())
+    }
+
+    func memoryBytes(_ memory: MemoryReading) -> UInt64 {
+        let used = min(memory.totalBytes, memory.usedBytes)
+        return self == .used ? used : memory.totalBytes - used
+    }
+
+    var cpuLabel: String { self == .used ? "CPU used" : "CPU idle" }
+    var memoryLabel: String { self == .used ? "Memory used" : "Memory left" }
+}
+
 struct NetworkReading: Sendable {
     /// Rates on the primary interface. 0 when there is no primary interface (offline).
     var downBytesPerSecond: Double

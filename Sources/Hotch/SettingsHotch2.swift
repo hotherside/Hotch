@@ -51,7 +51,12 @@ struct HotchMoreSettings: View {
                     .padding(.top, 8)
                     switch prefs.railStyle {
                     case .minimal: note("Hover over the handle to open the card. Click to keep it open.")
-                    case .detailed: note("See all readings. Hover to open the card and click to keep it open.")
+                    case .detailed:
+                        note("See all readings. Hover to open the card and click to keep it open.")
+                        Toggle("Enlarge the tab on hover", isOn: $prefs.enlargeOnHover)
+                            .font(.system(size: 12))
+                            .padding(.top, 8)
+                            .help("Widens the tab while the card is open. Reduce Motion keeps it still.")
                     }
                 } else {
                     note("Hover to open the card and click to keep it open.")
@@ -151,8 +156,8 @@ struct HotchMoreSettings: View {
         switch readout {
         case .claude, .codex: return "\(readout.label)'s tightest plan window"
         case .sessions: return "Live agent sessions; amber while one needs you"
-        case .memory: return "Memory used, coloured by pressure"
-        case .cpu: return "CPU use"
+        case .memory: return settings.displayMode.memoryLabel + ", coloured by pressure"
+        case .cpu: return settings.displayMode.cpuLabel
         }
     }
 
