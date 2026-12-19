@@ -1524,6 +1524,11 @@ struct DockLabelView: View {
     var onTap: (LiveActivity) -> Void = { _ in }
     @Environment(\.snapshotRendering) private var snapshot
 
+    // Some alerts supply white text for the black camera notch.
+    private func ink(_ color: Color) -> Color {
+        color == .white ? HP.text : color
+    }
+
     var body: some View {
         Group {
             if let a = state.alert {
@@ -1533,11 +1538,11 @@ struct DockLabelView: View {
                         let identity = ProviderIdentity.identity(for: id)
                         BrandMark(kind: identity.mark, size: 12, tint: identity.accent)
                     case .symbol(let name):
-                        Image(systemName: name).font(.system(size: 11, weight: .semibold)).foregroundStyle(a.tint)
+                        Image(systemName: name).font(.system(size: 11, weight: .semibold)).foregroundStyle(ink(a.tint))
                     }
                     Text(a.leading).foregroundStyle(HP.text)
-                    if a.dot { Circle().fill(a.trailingTint).frame(width: 5, height: 5) }
-                    Text(a.trailing).foregroundStyle(a.trailingTint)
+                    if a.dot { Circle().fill(ink(a.trailingTint)).frame(width: 5, height: 5) }
+                    Text(a.trailing).foregroundStyle(ink(a.trailingTint))
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .lineLimit(1)

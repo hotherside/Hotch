@@ -509,11 +509,15 @@ enum CardMotionCheck {
             view.cacheDisplay(in: view.bounds, to: rep)
             let x = side == .right ? rep.pixelsWide - 1 : (side == .left ? 0 : 5)
             let pixel = rep.colorAt(x: x, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB)
-            let expected: CGFloat = finish == .black ? 0 : 1
+            // Compare sRGB bytes. Converting a display-profile white to
+            // floating point sRGB can return a value just below 1.0.
+            let expected = finish == .black ? [0, 0, 0, 255] : [255, 255, 255, 255]
+            let rgba = pixel.map { color in
+                [color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent]
+                    .map { Int(($0 * 255).rounded()) }
+            }
             check("\(label): opaque edge without a hairline or hover tint",
-                  pixel?.alphaComponent == 1 && pixel?.redComponent == expected &&
-                  pixel?.greenComponent == expected && pixel?.blueComponent == expected,
-                  "\(String(describing: pixel))")
+                  rgba == expected, "\(String(describing: rgba))")
         }
     }
 
