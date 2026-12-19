@@ -58,6 +58,12 @@ enum RailGeometryCheck {
             let full = RailDial(share: 1, bottom: dock)
             check("open dial: zero and full are distinct", zero.end == 130 && full.end == 410 &&
                   zero.marker != nil && full.marker != nil && zero.marker != full.marker)
+            check("a moving label preserves the percentage and returns to the original sweep", (0...100).allSatisfy { step in
+                let tuck = CGFloat(step) / 100
+                let dial = RailDial(share: 0.37, bottom: dock, tuck: tuck)
+                return abs((dial.end - dial.start) / dial.sweep - 0.37) < 0.0001 &&
+                    dial.sweep > 230 && (step != 100 || dial.sweep == zero.sweep)
+            })
             check("open dial: unknown readings have no marker", [nil, .nan, .infinity].allSatisfy {
                 RailDial(share: $0, bottom: dock).marker == nil
             })
@@ -72,7 +78,7 @@ enum RailGeometryCheck {
         }
         for dock in [false, true] {
             let label = dock ? "Dock" : "side"
-            let frame = CGRect(x: -400, y: -256, width: dock ? 200 : 40, height: dock ? 44 : 216)
+            let frame = CGRect(x: -400, y: -256, width: dock ? 200 : 40, height: dock ? 44 : 228)
             func position(_ point: CGPoint) -> CGFloat? {
                 RailGeometry.dialPosition(at: point, in: frame, bottom: dock, count: 4)
             }
@@ -108,9 +114,9 @@ enum RailGeometryCheck {
                   abs(wave(0.499).cells[0].scale - wave(0.501).cells[0].scale) < 0.004)
             check("\(label): the wave fits and readings stay apart at maximum growth", (0...300).allSatisfy { step in
                 let layout = wave(CGFloat(step) / 100)
-                return layout.extensionLength <= 53 && layout.rise <= 36 &&
+                return layout.extensionLength <= 27 &&
                     zip(layout.cells, layout.cells.dropFirst()).allSatisfy { a, b in
-                        b.center - a.center > (dock ? 17 : 21) * (a.scale + b.scale)
+                        b.center - a.center > 17 * (a.scale + b.scale)
                     }
             })
         }
@@ -132,21 +138,37 @@ enum RailGeometryCheck {
         for count in 1...RailGeometry.maxCount {
             RailGeometry.count = count
             let bounds = CGRect(x: 0, y: 0, width: RailGeometry.width, height: RailGeometry.height)
-            for lift: CGFloat in [0, 0.5, 1, 1.1] {
-                let resting = RailWave(lens: RailLens(), count: count, bottom: false)
-                let right = RailSurface(side: .right, base: bounds.size, wave: resting, lift: lift).path(in: bounds)
-                let left = RailSurface(side: .left, base: bounds.size, wave: resting, lift: lift).path(in: bounds)
-                // Compare every Bézier control point. Sampling a vertical line
-                // with Path.contains depends on OS-specific edge rounding.
-                let label = "\(count) readouts at lift \(lift)"
-                var mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: bounds.width, ty: 0)
-                let reflected = right.cgPath.copy(using: &mirror)
-                check("\(label): shoulders are mirror images", reflected == left.cgPath)
-                // The one-point overhang closes the glass outside the screen.
-                check("\(label): right edge stays fixed", right.cgPath.boundingBox ==
-                      CGRect(x: 0, y: 0, width: bounds.width + 1, height: bounds.height))
-                check("\(label): left edge stays fixed", left.cgPath.boundingBox ==
-                      CGRect(x: -1, y: 0, width: bounds.width + 1, height: bounds.height))
+            let right = RailSurface(side: .right, base: bounds.size).path(in: bounds)
+            let left = RailSurface(side: .left, base: bounds.size).path(in: bounds)
+            // Compare every Bézier control point. Sampling a vertical line
+            // with Path.contains depends on OS-specific edge rounding.
+            let label = "\(count) readouts"
+            var mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: bounds.width, ty: 0)
+            let reflected = right.cgPath.copy(using: &mirror)
+            check("\(label): shoulders are mirror images", reflected == left.cgPath)
+            // The one-point overhang closes the glass outside the screen.
+            check("\(label): right edge stays fixed", right.cgPath.boundingBox ==
+                  CGRect(x: 0, y: 0, width: bounds.width + 1, height: bounds.height))
+            check("\(label): left edge stays fixed", left.cgPath.boundingBox ==
+                  CGRect(x: -1, y: 0, width: bounds.width + 1, height: bounds.height))
+            for side in HotchPrefs.EdgeSide.allCases {
+                let dock = side == .bottom
+                let base = dock ? CGSize(width: RailGeometry.bottomWidth, height: 44) : bounds.size
+                let canvas = RailWave.canvas(base: base, bottom: dock)
+                let surface = RailSurface(side: side, base: base).path(in: CGRect(origin: .zero, size: canvas))
+                let frame = surface.cgPath.boundingBox
+                check("\(side), \(count): dial overlaps the fixed tab and extends beyond it", (0..<count).allSatisfy { i in
+                    let wave = RailWave(lens: RailLens(position: CGFloat(i), amount: 0.8), count: count, bottom: dock)
+                    let cell = wave.cells[i]
+                    let p = wave.position(cell, side: side, base: base, canvas: canvas)
+                    let radius = RailWave.faceRadius * cell.scale
+                    let face = CGRect(origin: p, size: .zero).insetBy(dx: -radius, dy: -radius)
+                    let inside = face.intersection(frame)
+                    let overlap = (dock ? inside.height : inside.width) / face.width
+                    return overlap > 0.3 && overlap < 0.6 && CGRect(origin: .zero, size: canvas).contains(face) &&
+                        wave.contains(p, side: side, base: base, canvas: canvas) &&
+                        !wave.contains(.zero, side: side, base: base, canvas: canvas)
+                })
             }
             check("\(count) readouts: alerts follow centred Dock readings",
                   RailGeometry.center(0, bottom: true) + RailGeometry.center(count - 1, bottom: true)
@@ -163,7 +185,7 @@ enum RailGeometryCheck {
             }
         }
         RailGeometry.count = chosen.count
-        check("four side readings fit a 40 × 216pt tab", RailGeometry.width == 40 && RailGeometry.height == 216)
+        check("four side readings fit a 40 × 228pt tab", RailGeometry.width == 40 && RailGeometry.height == 228)
         check("the Dock bar retains its original width", RailGeometry.bottomWidth == 200)
         for (displayIndex, visible) in displays.enumerated() {
             for side in RailGeometry.Side.allCases {
