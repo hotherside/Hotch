@@ -64,6 +64,7 @@ final class CardPresence: ObservableObject {
     /// Where the card grows from: the side of the anchor that opened it.
     @Published var origin: UnitPoint = .topTrailing
     @Published var fromRail = false
+    @Published var finish: HotchPrefs.RailFinish = .liquidGlass
     @Published var showsTabs = true
     /// The menu bar's card also carries refresh and quit.
     @Published var showsAppButtons = false
@@ -93,7 +94,7 @@ struct CardRoot: View {
     private var glass: some View {
         let dock = presence.origin == .bottom
         let tucked = presence.fromRail && !presence.visible && !HMotion.reduceMotion
-        return GlassBackground(radius: CardMetrics.radius)
+        return GlassBackground(radius: CardMetrics.radius, finish: presence.finish)
             .scaleEffect(x: tucked && !dock ? 0.955 : 1,
                          y: tucked && dock ? 0.968 : 1,
                          anchor: presence.origin)
@@ -165,27 +166,51 @@ private struct PinnedLayout: Layout {
     }
 }
 
-/// Glass that follows the system appearance, with a hairline edge.
+extension HotchPrefs.RailFinish {
+    /// Apply the palette to the anchor's own windows only. Clearing the
+    /// override hands Liquid Glass back to the system, including automatic mode.
+    var appearance: NSAppearance? {
+        switch self {
+        case .white: return NSAppearance(named: .aqua)
+        case .black: return NSAppearance(named: .darkAqua)
+        case .liquidGlass: return nil
+        }
+    }
+
+    var solid: Color? {
+        switch self {
+        case .white: return .white
+        case .black: return .black
+        case .liquidGlass: return nil
+        }
+    }
+}
+
 struct GlassBackground: View {
     var radius: CGFloat
+    var finish: HotchPrefs.RailFinish = .liquidGlass
     var corners: RectangleCornerRadii? = nil
     var outline: AnyShape? = nil
     var body: some View {
         GlassShape(shape: outline
             ?? corners.map { AnyShape(UnevenRoundedRectangle(cornerRadii: $0, style: .continuous)) }
-            ?? AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)))
+            ?? AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)), finish: finish)
     }
 }
 
 /// A concrete shape keeps the rail's curved shoulders animatable.
 struct GlassShape<S: Shape>: View {
     var shape: S
+    var finish: HotchPrefs.RailFinish = .liquidGlass
     @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var opaque: Bool { reduceTransparency || HMotion.reduceTransparency }
 
     var body: some View {
-        if #available(macOS 26.0, *), !snapshot, !opaque {
+        if let solid = finish.solid {
+            // A bezel-coloured edge stays pure even while the contour moves.
+            shape.fill(solid)
+        } else if #available(macOS 26.0, *), !snapshot, !opaque {
             // Keep small numbers legible over contrasting windows. The
             // system owns the refraction, highlights and backdrop blur.
             Color.clear.glassEffect(.regular, in: shape)
@@ -267,6 +292,12 @@ final class CardPanelController {
             .store(in: &cancellables)
     }
 
+    func applyFinish(_ finish: HotchPrefs.RailFinish) {
+        guard presence.finish != finish else { return }
+        panel.appearance = finish.appearance
+        presence.finish = finish
+    }
+
     func show(origin: UnitPoint, alignment: Alignment, showsTabs: Bool, appButtons: Bool = false, fromRail: Bool = false,
               placement: @escaping (CGSize) -> CGRect) {
         hideWork?.cancel()
@@ -275,6 +306,7 @@ final class CardPanelController {
         self.placement = placement
         presence.origin = origin
         presence.fromRail = fromRail
+        applyFinish(fromRail ? HotchPrefs.shared.railFinish : .liquidGlass)
         presence.alignment = alignment
         presence.showsAppButtons = appButtons
         presence.showsTabs = showsTabs
@@ -380,6 +412,7 @@ final class CardPanelController {
 final class RailState: ObservableObject {
     enum Phase: Equatable { case collapsed, expanded, alert }
     @Published var style: HotchPrefs.RailStyle = .detailed
+    @Published var finish: HotchPrefs.RailFinish = .liquidGlass
 
     var isMinimal: Bool { side != .bottom && style == .minimal }
     @Published var phase: Phase = .collapsed
@@ -534,6 +567,13 @@ final class RailController {
     }
 
     private func refreshReadouts() {
+        if state.finish != prefs.railFinish {
+            let finish = prefs.railFinish
+            panel.appearance = finish.appearance
+            state.finish = finish
+            label.applyFinish(finish)
+            if card.presence.fromRail { card.applyFinish(finish) }
+        }
         slotPolicy.update(chosen: chosenReadouts, focusClock: prefs.railFocusClock,
                           focusActive: card.deps.focus.isRunning, expanded: state.phase == .expanded)
         if state.readouts != slotPolicy.targets { state.readouts = slotPolicy.targets }
@@ -1030,17 +1070,17 @@ struct RailView: View {
     @ViewBuilder
     private var outline: some View {
         if state.isMinimal {
-            Capsule().fill(needsYou ? HP.amber : HP.text2)
+            Capsule().fill(needsYou ? HP.amber : (state.finish.solid ?? HP.text2))
                 .padding(.horizontal, 1)
         } else if state.dragging {
             // Off the edge it has nothing to blend into: a plain rounded
             // body, the tapers folded away.
-            GlassBackground(radius: 14)
+            GlassBackground(radius: 14, finish: state.finish)
                 .padding(bottom ? .horizontal : .vertical, Self.taper * 0.4)
                 .transition(.opacity)
         } else {
             let shape = EdgeTabShape(right: right, taper: Self.taper, lift: lift)
-            GlassShape(shape: shape)
+            GlassShape(shape: shape, finish: state.finish)
                 .overlay { shape.fill(stateTint) }
                 .animation(response, value: engaged)
                 .transition(.opacity)
@@ -1060,7 +1100,7 @@ struct RailView: View {
     }
 
     private var stateTint: Color {
-        engaged ? HP.tile : .clear
+        engaged && state.finish == .liquidGlass ? HP.tile : .clear
     }
 
     var body: some View {
@@ -1118,7 +1158,7 @@ struct RailView: View {
         let shape = RoundedRectangle(cornerRadius: 15 + 3 * lift, style: .circular)
         return ZStack {
             // Use the tab's contrast layer over the system glass here too.
-            GlassShape(shape: shape)
+            GlassShape(shape: shape, finish: state.finish)
                 .overlay { shape.fill(stateTint) }
                 .animation(response, value: engaged)
             slots
@@ -1421,6 +1461,11 @@ final class DockLabel {
 
     var frame: CGRect { state.visible ? panel.frame : .zero }
 
+    func applyFinish(_ finish: HotchPrefs.RailFinish) {
+        panel.appearance = finish.appearance
+        state.finish = finish
+    }
+
     /// Beside a tab standing on a side edge, centred on the readout the alert
     /// is about. The gap keeps it a label rather than part of the tab.
     func show(_ alert: LiveActivity, beside tab: CGRect, centerY: CGFloat, tabOnRight: Bool,
@@ -1468,6 +1513,7 @@ final class DockLabel {
 @MainActor
 final class DockLabelState: ObservableObject {
     @Published var alert: LiveActivity?
+    @Published var finish: HotchPrefs.RailFinish = .liquidGlass
     @Published var visible = false
     /// The edge it grows out of: the bar below it, or the tab beside it.
     @Published var growsFrom: UnitPoint = .bottom
@@ -1498,7 +1544,7 @@ struct DockLabelView: View {
                 .fixedSize()
                 .padding(.horizontal, 12)
                 .frame(height: 28)
-                .modifier(LabelGlass(snapshot: snapshot))
+                .modifier(LabelGlass(snapshot: snapshot, finish: state.finish))
                 .contentShape(Capsule())
                 .onTapGesture { onTap(a) }
                 .help("Click to go to it")
@@ -1514,8 +1560,11 @@ struct DockLabelView: View {
 /// The Dock's own glass on macOS 26 and later; Hotch's glass before that.
 private struct LabelGlass: ViewModifier {
     var snapshot: Bool
+    var finish: HotchPrefs.RailFinish
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *), !snapshot {
+        if let solid = finish.solid {
+            content.background(Capsule().fill(solid))
+        } else if #available(macOS 26.0, *), !snapshot, !HMotion.reduceTransparency {
             content.glassEffect(.regular, in: Capsule())
         } else {
             content.background(GlassShape(shape: Capsule()))

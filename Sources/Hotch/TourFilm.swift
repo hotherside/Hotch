@@ -154,6 +154,7 @@ enum TourFilm {
             var crop = region
             if placements {
                 pointer.placement = side
+                prefs.railFinish = side == .right ? .black : side == .left ? .white : .liquidGlass
                 pointer.point = CGPoint(x: -10_000, y: -10_000)
                 prefs.railReadouts = side == .right ? [.claude] : side == .left
                     ? [.claude, .codex] : [.claude, .codex, .sessions, .memory]
@@ -371,7 +372,7 @@ enum TourFilm {
         let bottom = dark ? CGColor(srgbRed: 0.08, green: 0.085, blue: 0.11, alpha: 1)
                           : CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: 1)
         if let side = pointer.placement {
-            // Let both the light and the dark stroke stand out in a close-up.
+            // Keep contrast around the solid edge tabs and the Dock bar.
             let colors = dark
                 ? [CGColor(srgbRed: 0.63, green: 0.57, blue: 0.90, alpha: 1),
                    CGColor(srgbRed: 0.32, green: 0.32, blue: 0.62, alpha: 1), top]

@@ -313,7 +313,11 @@ enum CardMotionCheck {
         rail.start()
         let prefs = HotchPrefs.shared
         check("side tab defaults to Detailed", prefs.railStyle == .detailed)
+        check("upgrades keep Liquid Glass", prefs.railFinish == .liquidGlass)
         if let defaults = HotchPrefs.defaultsOverride {
+            defaults.set("unknown", forKey: "railFinish")
+            check("unknown finish falls back to glass", HotchPrefs(defaults: defaults).railFinish == .liquidGlass)
+            defaults.removeObject(forKey: "railFinish")
             defaults.set("compact", forKey: "railStyle")
             check("previous Compact settings open as Detailed", HotchPrefs(defaults: defaults).railStyle == .detailed)
         }
@@ -367,6 +371,7 @@ enum CardMotionCheck {
         script.point = CGPoint(x: card.frame.midX, y: card.frame.midY)
         wait(0.6)
         check("hover: moving onto the card keeps it open", open)
+        checkFinishes(rail, card: card)
 
         script.point = away
         wait(0.12)
@@ -467,12 +472,49 @@ enum CardMotionCheck {
             let gap = side == .bottom ? card.frame.minY - initial.maxY : card.frame.minX - initial.maxX
             check("\(side): the card opens clear of the fixed rail",
                   open && gap >= RailGeometry.cardGap - 1 && rail.panel.frame == initial)
+            checkFinishes(rail, card: card)
             script.point = CGPoint(x: -10_000, y: -10_000)
             wait(0.65)
             check("\(side): leaving restores the same footprint", !open && rail.panel.frame == initial)
         }
         rail.stop()
         wait(0.3)
+    }
+
+    /// Change the live windows while the pointer keeps the card open. Sample
+    /// between the glyphs and the bezel rather than trusting a colour token.
+    private static func checkFinishes(_ rail: RailController, card: CardPanelController) {
+        let side = rail.state.side
+        let frame = rail.panel.frame
+        let prefs = HotchPrefs.shared
+        for finish in HotchPrefs.RailFinish.allCases {
+            let label = "\(side), \(finish.label)"
+            prefs.railFinish = finish
+            _ = spin(card, for: 0.16)
+            check("\(label): tab and open card update in place",
+                  rail.state.finish == finish && card.presence.finish == finish &&
+                  rail.panel.frame == frame && card.isShown &&
+                  rail.panel.appearance?.name == finish.appearance?.name &&
+                  card.panel.appearance?.name == finish.appearance?.name)
+            if let defaults = HotchPrefs.defaultsOverride {
+                check("\(label): persists independently of tab style",
+                      HotchPrefs(defaults: defaults).railFinish == finish && prefs.railStyle == .detailed)
+            }
+            guard finish != .liquidGlass else { continue }
+            let view = rail.panel.contentView!
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                check("\(label): can sample the tab", false)
+                continue
+            }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let x = side == .right ? rep.pixelsWide - 1 : (side == .left ? 0 : 5)
+            let pixel = rep.colorAt(x: x, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+            let expected: CGFloat = finish == .black ? 0 : 1
+            check("\(label): opaque edge without a hairline or hover tint",
+                  pixel?.alphaComponent == 1 && pixel?.redComponent == expected &&
+                  pixel?.greenComponent == expected && pixel?.blueComponent == expected,
+                  "\(String(describing: pixel))")
+        }
     }
 
     /// The original notch panel, opened and kept open on a stand-in notch:

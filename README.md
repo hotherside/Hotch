@@ -18,12 +18,14 @@ Open Claude or Codex to compare plan windows, see when each resets and check an 
 
 Hover over the tab to open the card. Click to pin it, even before the card opens. Click again, click outside or press Escape to close.
 
-Choose **Settings → Where Hotch lives → Appearance** on the left or right edge.
+In **Settings → Where Hotch lives**, choose **Screen edge**. Under **Appearance**, select **White**, **Black** or **Liquid Glass**. The tab, its card and its alerts share the finish on either side or by the Dock. Black stays pure black all the way to the bezel, including on hover.
+
+Under **Tab style** on a left or right edge, choose how much to show.
 
 - **Detailed** shows your selected readings in a slimmer tab. A running Focus clock can take the last slot. This is the default, including for anyone who used Compact.
 - **Minimal** keeps a narrow handle in place. It turns amber when a session needs your input.
 
-The tab and floating card use Liquid Glass on macOS 26 and later. Older Macs use a frosted surface. Reduce Transparency gives you an opaque background. The images below use a flat rendering of the material and demo readings.
+Liquid Glass follows your Mac’s appearance. It uses native glass on macOS 26 and later, a frosted surface on older systems and an opaque background with Reduce Transparency. The images below use a flat rendering of the material and demo readings.
 
 **Hotch** groups the Mac's three readings in a single row. **AI** shows your usage and sessions. **Mac** holds the detailed charts. **Desk** brings together Focus, clipboard history and Backpack mode. Choose **Show clipboard** on Home or Desk to reveal stored text.
 
