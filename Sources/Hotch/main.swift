@@ -61,6 +61,11 @@ if npArguments.contains("--check-session-handoff") {
 if npArguments.contains("--check-session-steps") {
     SessionStepCheck.runBlockingAndExit()
 }
+if npArguments.contains("--check-rail-interaction") || npArguments.contains("--benchmark-rail") {
+    MainActor.assumeIsolated {
+        RailInteractionCheck.run(benchmark: npArguments.contains("--benchmark-rail"))
+    }
+}
 if npArguments.contains("--check-card-motion") {
     MainActor.assumeIsolated {
         CardMotionCheck.runBlockingAndExit(

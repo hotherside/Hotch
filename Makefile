@@ -1,6 +1,6 @@
 APP_NAME    := Hotch
 BUNDLE_ID   := com.hojaejung.hotch
-VERSION     := 2.7.6
+VERSION     := 2.7.7
 AUTHOR      := Hojae Jung
 EMAIL       := hello@hotherside.com
 BUILD_DIR   := build
@@ -739,6 +739,15 @@ clean:
 .PHONY: check-card-motion
 check-card-motion: build
 	"$(BIN)" --check-card-motion $(QA_DIR)
+
+# Logged-in Mac only. The benchmark excludes pixel capture and prints CPU
+# time, peak resident memory, and pointer reads for each scripted scenario.
+.PHONY: check-rail-interaction benchmark-rail
+check-rail-interaction: build
+	"$(BIN)" --check-rail-interaction
+
+benchmark-rail: build
+	"$(BIN)" --benchmark-rail
 
 # Isolated checks: no real provider requests, clipboard capture, or power changes.
 .PHONY: check

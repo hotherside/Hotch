@@ -34,6 +34,40 @@ enum Bytes {
 /// Streams a text file one line at a time so that very large JSONL logs never
 /// have to be resident in memory all at once.
 enum LineReader {
+    /// Search newest first without materialising a multi-megabyte array of
+    /// lines. A record can span several blocks. Keep only its fragments
+    /// until the previous newline, then stop as soon as a reading is found.
+    static func newest<T>(atPath path: String, maxBytes: Int = 8 * 1024 * 1024,
+                          matching: (Data) -> T?) -> T? {
+        guard maxBytes > 0, let file = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? file.close() }
+        guard let end = try? file.seekToEnd(), end > 0 else { return nil }
+        // Include the delimiter immediately before the budget, if present.
+        let floor = end - min(end, UInt64(maxBytes) + 1)
+        var cursor = end
+        var suffix: [Data] = []
+        func consume(_ prefix: Data) -> T? {
+            if suffix.isEmpty { return prefix.isEmpty ? nil : matching(prefix) }
+            var line = prefix
+            for part in suffix.reversed() { line.append(part) }
+            suffix.removeAll(keepingCapacity: true)
+            return matching(line)
+        }
+        while cursor > floor {
+            let count = Int(min(cursor - floor, 64 * 1024))
+            cursor -= UInt64(count)
+            do { try file.seek(toOffset: cursor) } catch { return nil }
+            guard var block = try? file.read(upToCount: count), block.count == count else { return nil }
+            while let newline = block.lastIndex(of: 0x0A) {
+                if let result = consume(Data(block[(newline + 1)...])) { return result }
+                block = block[..<newline]
+            }
+            if !block.isEmpty { suffix.append(block) }
+        }
+        // The oldest fragment may begin in the middle of a record.
+        return floor == 0 && end <= UInt64(maxBytes) ? consume(Data()) : nil
+    }
+
     /// Calls `body` for every non empty line, as raw bytes. Return `false` from
     /// `body` to stop early.
     static func forEachLineData(atPath path: String,

@@ -295,7 +295,8 @@ enum CardMotionCheck {
 
     /// The pointer as the edge tab sees it, moved by the script.
     private final class Script {
-        var point = CGPoint(x: -10_000, y: -10_000)
+        var moved: (() -> Void)?
+        var point = CGPoint(x: -10_000, y: -10_000) { didSet { moved?() } }
         var click: (() -> Void)?
     }
 
@@ -307,6 +308,7 @@ enum CardMotionCheck {
         rail.pointer = PointerSource(location: { script.point }, buttons: { 0 },
                                      watchClicks: { handler in script.click = handler; return nil })
         deps.pages.select(.home)
+        script.moved = { [weak rail] in rail?.pointerMoved() }
         rail.start()
         let prefs = HotchPrefs.shared
         check("side tab defaults to Detailed", prefs.railStyle == .detailed)
@@ -510,7 +512,7 @@ enum CardMotionCheck {
                     repeat {
                         wait(0.012)
                         stayedAttached = stayedAttached && rail.panel.frame == canvas && rail.restingFrame == base
-                        if !bottom { stayedAttached = stayedAttached && opaqueSeam(rail) }
+                        if !bottom { stayedAttached = stayedAttached && autoreleasepool { opaqueSeam(rail) } }
                     } while Date() < deadline
                 }
                 var raised = dial(0)
@@ -791,15 +793,24 @@ enum CardMotionCheck {
         let start = Date()
         var frames: [Frame] = []
         repeat {
-            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.004))
-            if sampling {
-                frames.append(sample(probe, at: Date().timeIntervalSince(clock ?? start), keepImage: images))
+            autoreleasepool {
+                RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.004))
+                if sampling {
+                    frames.append(sample(probe, at: Date().timeIntervalSince(clock ?? start), keepImage: images))
+                }
             }
         } while Date().timeIntervalSince(start) < duration
         return frames
     }
 
+    // This CLI drives the run loop itself. Release the AppKit bitmap and
+    // Core Graphics temporaries on every probe, including paired notch
+    // samples taken outside spin(). Only requested filmstrips keep images.
     private static func sample(_ probe: Probe, at t: TimeInterval, keepImage: Bool) -> Frame {
+        autoreleasepool { capture(probe, at: t, keepImage: keepImage) }
+    }
+
+    private static func capture(_ probe: Probe, at t: TimeInterval, keepImage: Bool) -> Frame {
         let empty = Frame(t: t, window: probe.window()?.frame ?? .zero, top: 0, bottom: 0,
                           cutBottom: false, cutTop: false, ink: 0)
         guard let panel = probe.window(), let view = panel.contentView,
