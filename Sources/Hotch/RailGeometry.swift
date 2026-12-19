@@ -13,11 +13,12 @@ enum RailGeometry {
     nonisolated(unsafe) static var count = 3
     static let maxCount = 5
     static let handleSize = CGSize(width: 8, height: 64)
-    static let endInset: CGFloat = 20
+    // Leave the end values on solid ground when their neighbours spread.
+    static let endInset: CGFloat = 26
     static let bottomInset: CGFloat = 12
     static var height: CGFloat { endInset * 2 + slot * CGFloat(count) }
     static var bottomWidth: CGFloat { bottomInset * 2 + slot * CGFloat(count) }
-    static let taper = endInset
+    static let taper: CGFloat = 20
     static let cardGap: CGFloat = 8
     static let screenInset: CGFloat = 6
 
@@ -125,51 +126,93 @@ struct RailLens: Equatable {
     }
 }
 
-/// Positions, scales and contour share the very same projected intervals.
-/// All lengths here are in the tab's unscaled coordinate system.
+/// The tab stays put. Only its contents move. Measurements are in the
+/// unscaled SwiftUI canvas, shared by drawing and AppKit hit testing.
 struct RailWave: Equatable {
+    static let faceRadius: CGFloat = 16
+    // Tucking the label inside frees up space early in the sweep.
+    // Spread neighbours gradually as the larger circles need room.
+    static let spacing: CGFloat = 25
+    static let maxGrowth = RailLens.growth(level: RailLens.levels.upperBound)
+    static let travel: CGFloat = 32
+
     struct Cell: Equatable {
         let center: CGFloat
         let scale: CGFloat
-        let rise: CGFloat
+        var growth: CGFloat { scale - 1 }
+        var tuck: CGFloat {
+            let x = min(1, growth / 0.30)
+            return x * x * (3 - 2 * x)
+        }
     }
+
     let cells: [Cell]
     let extensionLength: CGFloat
-    let rise: CGFloat
 
     init(lens: RailLens, count: Int, bottom: Bool) {
-        var next = bottom ? RailGeometry.bottomInset : RailGeometry.endInset
-        var cells = [Cell]()
-        for i in 0..<count {
-            let growth = lens.growth(at: i)
-            let extent = RailGeometry.slot * (1 + growth)
-            cells.append(Cell(center: next + extent / 2, scale: 1 + growth,
-                              rise: (bottom ? 44 : 40) * growth))
-            next += extent
+        var extra: CGFloat = 0
+        cells = (0..<count).map { index in
+            let growth = lens.growth(at: index)
+            let length = Self.spacing * growth * growth / Self.maxGrowth
+            let center = RailGeometry.center(index, bottom: bottom) + extra + length / 2
+            extra += length
+            return Cell(center: center, scale: 1 + growth)
         }
-        self.cells = cells
-        extensionLength = max(0, next - (bottom ? RailGeometry.bottomInset : RailGeometry.endInset)
-                              - CGFloat(count) * RailGeometry.slot)
-        rise = cells.map(\.rise).max() ?? 0
+        extensionLength = extra
+    }
+
+    static func canvas(base: CGSize, bottom: Bool) -> CGSize {
+        // The cosine kernel adds at most 1.5 slots. Include the marker and
+        // a little shadow clearance without ever resizing during a sweep.
+        let span = ceil(spacing * 1.5 * maxGrowth) + 8
+        let depth = ceil(travel * maxGrowth + (faceRadius + 3) * (1 + maxGrowth)) + 6
+        return bottom
+            ? CGSize(width: base.width + span, height: base.height + depth - 22)
+            : CGSize(width: base.width / 2 + depth, height: base.height + span)
+    }
+
+    func position(_ cell: Cell, side: HotchPrefs.EdgeSide, base: CGSize, canvas: CGSize) -> CGPoint {
+        let bottom = side == .bottom
+        let margin = bottom ? canvas.width - base.width : canvas.height - base.height
+        let along = (margin - extensionLength) / 2 + cell.center
+        let half = (bottom ? base.height : base.width) / 2
+        // Even beside an unusually tall Dock the lifted face meets its edge.
+        let depth = half + (Self.travel + max(0, half - 22)) * cell.growth
+        switch side {
+        case .left: return CGPoint(x: depth, y: along)
+        case .right: return CGPoint(x: canvas.width - depth, y: along)
+        case .bottom: return CGPoint(x: along, y: canvas.height - depth)
+        }
+    }
+
+    func contains(_ point: CGPoint, side: HotchPrefs.EdgeSide, base: CGSize, canvas: CGSize) -> Bool {
+        cells.contains { cell in
+            let p = position(cell, side: side, base: base, canvas: canvas)
+            return hypot(point.x - p.x, point.y - p.y) <= (Self.faceRadius + 3) * cell.scale
+        }
     }
 }
 
 /// Percentage dials open towards their labels. The marker and fill share
 /// the same rounded reading, so changing appearance never changes the value.
 struct RailDial {
-    static let start: Double = 130
-    static let sweep: Double = 280
+    let start: Double
+    var sweep: Double { 540 - 2 * start }
     let radius: CGFloat
     let fraction: Double?
-    var end: Double { Self.start + (fraction ?? 0) * Self.sweep }
+    var end: Double { start + (fraction ?? 0) * sweep }
     var marker: CGPoint? {
         guard fraction != nil else { return nil }
         let angle = end * .pi / 180
         return CGPoint(x: cos(angle) * radius, y: sin(angle) * radius)
     }
 
-    init(share: Double?, bottom: Bool) {
-        radius = bottom ? 11.65 : 13.35
+    init(share: Double?, bottom: Bool, tuck: CGFloat = 0) {
+        // Part the ends briefly as the number passes through. The marker
+        // always uses the same fraction of the available arc.
+        start = 130 + 24 * 4 * tuck * (1 - tuck)
+        let resting = bottom ? 11.65 : 13.35
+        radius = resting + (RailWave.faceRadius - resting) * tuck
         fraction = share.flatMap { $0.isFinite ? (min(1, max(0, $0)) * 100).rounded() / 100 : nil }
     }
 }

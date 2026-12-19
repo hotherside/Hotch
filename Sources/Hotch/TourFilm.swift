@@ -227,8 +227,8 @@ enum TourFilm {
             let bottom = placement == .bottom
             func dial(_ index: Int) -> CGPoint {
                 let center = RailGeometry.center(index, bottom: bottom)
-                return bottom ? CGPoint(x: tab.minX + center + 11, y: tab.midY + 11)
-                    : CGPoint(x: tab.midX + (placement == .right ? 10 : -10), y: tab.maxY - center + 5)
+                return bottom ? CGPoint(x: tab.minX + center + 4, y: tab.midY - 10)
+                    : CGPoint(x: tab.midX + (placement == .right ? 13 : -13), y: tab.maxY - center)
             }
             let last = rail.state.readouts.count - 1
             script = [

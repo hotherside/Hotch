@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.5
+
+- **Dials lift off the edge.** Hover over a dial on either side of the screen or beside the Dock. Its number moves inside the arc as the dial grows, and the tab stays still. Click the dial to open the card.
+- **Match a reading by colour.** Each plan, CPU and memory icon shares its progress arc’s colour. If a reading is unavailable, the icon stays muted and the dial shows a dash.
+- **Keep your settings.** Size, Magnification and the choice of Used or Remaining carry over. Reduce Motion keeps the dials still.
+
 ## 2.7.4
 
 - **Hover to read, click to open.** The edge tab and Dock bar wait for a click, however long you hover. Move away from the card or click outside to close it. You can also click the tab again or press Escape.

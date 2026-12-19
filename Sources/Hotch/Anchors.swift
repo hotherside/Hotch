@@ -196,7 +196,7 @@ struct GlassBackground: View {
     }
 }
 
-/// A concrete shape keeps the rail's curved shoulders animatable.
+/// A shared surface for the rail, cards and alerts.
 struct GlassShape<S: Shape>: View {
     var shape: S
     var finish: HotchPrefs.RailFinish = .liquidGlass
@@ -206,7 +206,7 @@ struct GlassShape<S: Shape>: View {
 
     var body: some View {
         if let solid = finish.solid {
-            // A bezel-coloured edge stays pure even while the contour moves.
+            // A bezel-coloured edge stays pure even while the dials move.
             shape.fill(solid)
         } else if #available(macOS 26.0, *), !snapshot, !opaque {
             // Keep small numbers legible over contrasting windows. The
@@ -426,12 +426,7 @@ final class RailState: ObservableObject {
     var canvas: CGSize {
         let base = baseSize
         guard magnifiesDials, !isMinimal, !dragging else { return base }
-        // At most 1.5 slots grow at once, shared equally by the two ends.
-        let span = RailGeometry.slot * 1.5 * RailLens.growth(level: RailLens.levels.upperBound)
-        let depth = RailGeometry.slot * RailLens.growth(level: RailLens.levels.upperBound)
-        return side == .bottom
-            ? CGSize(width: base.width + ceil(span), height: base.height + ceil(depth))
-            : CGSize(width: base.width + ceil(depth), height: base.height + ceil(span))
+        return RailWave.canvas(base: base, bottom: side == .bottom)
     }
 
     var wave: RailWave { RailWave(lens: lens, count: readouts.count, bottom: side == .bottom) }
@@ -662,7 +657,7 @@ final class RailController {
     }
 
     /// The card and the pointer always use the resting footprint. Hit testing
-    /// extends to the drawn curve only after the pointer enters this area.
+    /// extends to the raised dials only after the pointer enters this area.
     var restingFrame: CGRect {
         let canvas = canvasFrame
         let size = state.size
@@ -846,8 +841,7 @@ final class RailController {
         let canvas = state.canvas
         let local = CGPoint(x: (point.x - panel.frame.minX) / state.scale,
                             y: (panel.frame.maxY - point.y) / state.scale)
-        let shape = RailSurface(side: state.side, base: state.baseSize, wave: state.wave, lift: 1)
-        return shape.path(in: CGRect(origin: .zero, size: canvas)).contains(local)
+        return state.wave.contains(local, side: state.side, base: state.baseSize, canvas: canvas)
     }
 
     private func tick() {
@@ -1082,7 +1076,6 @@ struct RailView: View {
     var onOpenSettings: () -> Void = {}
     @ObservedObject private var settings = AppSettings.shared
 
-    private var right: Bool { state.side == .right }
     /// Lying along the bottom edge beside the Dock, rather than standing on
     /// a side.
     private var bottom: Bool { state.side == .bottom }
@@ -1134,7 +1127,7 @@ struct RailView: View {
     // MARK: Body
 
     @ViewBuilder
-    private func outline(_ wave: RailWave) -> some View {
+    private var outline: some View {
         if state.isMinimal {
             Capsule().fill(needsYou ? HP.amber : (state.finish.solid ?? HP.text2))
                 .padding(.horizontal, 1)
@@ -1142,19 +1135,18 @@ struct RailView: View {
             GlassBackground(radius: 14, finish: state.finish)
                 .padding(bottom ? .horizontal : .vertical, Self.taper * 0.4)
         } else {
-            let shape = RailSurface(side: state.side, base: state.baseSize, wave: wave, lift: lift)
+            let shape = RailSurface(side: state.side, base: state.baseSize)
             GlassShape(shape: shape, finish: state.finish)
                 .overlay { shape.fill(stateTint) }
                 .animation(response, value: engaged)
         }
     }
 
-    /// Keep the shoulders and tint engaged while the card is open.
+    /// Glass brightens only for a card or alert. Browsing moves the dials alone.
     private var engaged: Bool {
-        !state.dragging && (state.hovering || state.phase != .collapsed)
+        !state.dragging && state.phase != .collapsed
     }
 
-    private var lift: CGFloat { engaged && !HMotion.reduceMotion ? 1 : 0 }
     private var response: Animation? {
         guard !HMotion.reduceMotion else { return nil }
         return engaged ? .spring(duration: 0.23, bounce: 0.12) : .easeOut(duration: 0.18)
@@ -1168,7 +1160,7 @@ struct RailView: View {
         let wave = state.wave
         Button(action: onTap) {
             ZStack {
-                outline(wave)
+                outline
                 if !state.isMinimal {
                     dialReadouts(wave)
                 } else if needsYou {
@@ -1217,16 +1209,23 @@ struct RailView: View {
 
     private func dialReadouts(_ wave: RailWave) -> some View {
         let base = state.baseSize
-        let start = ((bottom ? size.width - base.width : size.height - base.height) - wave.extensionLength) / 2
+        let face = Dynamic.color(dark: .init(white: 0.075, alpha: 1), light: .white)
         return ForEach(Array(state.readouts.enumerated()), id: \.element) { index, target in
             let cell = wave.cells[index]
-            let depth = ((bottom ? base.height : base.width) + cell.rise) / 2
-            let along = start + cell.center
-            sectionVisual(target)
+            let faceY = -(Self.valueHeight + ringToValue) / 2 * (1 - cell.tuck)
+            sectionVisual(target, tuck: cell.tuck)
+                .background {
+                    // The backing ends under the track itself. No extra rim,
+                    // even over a bright window or a translucent Dock.
+                    Circle().fill(face)
+                        .frame(width: diameter(cell.tuck), height: diameter(cell.tuck))
+                        .shadow(color: .black.opacity(0.27), radius: 2, y: 1)
+                        .opacity(min(1, cell.growth * 5))
+                        .offset(y: faceY)
+                }
                 .transaction { $0.animation = nil }
                 .scaleEffect(cell.scale)
-                .position(x: bottom ? along : (right ? size.width - depth : depth),
-                          y: bottom ? size.height - depth : along)
+                .position(wave.position(cell, side: state.side, base: base, canvas: size))
         }
     }
 
@@ -1247,35 +1246,36 @@ struct RailView: View {
     }
 
     /// Pressure remains a warning even when the dial shows available memory.
-    private var memoryReadout: some View {
+    private func memoryReadout(_ tuck: CGFloat) -> some View {
         let memory = system.latest?.memory
         let color: Color = switch memory?.pressure {
         case .critical: HP.red
         case .warning: HP.amber
-        default: HP.text2
+        case .normal: HP.memory
+        case nil: HP.text2
         }
-        return readout(memoryPercent.map(SysFmt.percent), unit: "%",
+        return readout(memoryPercent.map(SysFmt.percent), unit: "%", tuck: tuck,
                        tint: memory?.pressure == .critical ? HP.red : HP.text) {
-            ring(memoryPercent.map { $0 / 100 }, color: color) { icon("memorychip") }
+            ring(memoryPercent.map { $0 / 100 }, color: color, tuck: tuck) { icon("memorychip", color: $0) }
         }
     }
 
-    private var cpuReadout: some View {
+    private func cpuReadout(_ tuck: CGFloat) -> some View {
         let cpu = cpuPercent
-        return readout(cpu.map { SysFmt.percent($0) }, unit: "%", tint: HP.text) {
-            ring(cpu.map { $0 / 100 }, color: HP.cpu) { icon("cpu") }
+        return readout(cpu.map { SysFmt.percent($0) }, unit: "%", tuck: tuck, tint: HP.text) {
+            ring(cpu.map { $0 / 100 }, color: HP.cpu, tuck: tuck) { icon("cpu", color: $0) }
         }
     }
 
     /// A provider's tightest plan window, around its mark.
-    private func providerReadout(_ providerID: String) -> some View {
+    private func providerReadout(_ providerID: String, tuck: CGFloat) -> some View {
         let tight = tightest(providerID)
         let identity = ProviderIdentity.identity(for: providerID)
         let critical = tight?.isCritical ?? false
-        return readout(tight.flatMap { $0.percent(mode) }.map(SysFmt.percent), unit: "%",
+        return readout(tight.flatMap { $0.percent(mode) }.map(SysFmt.percent), unit: "%", tuck: tuck,
                        tint: critical ? HP.red : HP.text) {
-            ring(tight.flatMap { $0.fillShare(mode) }, color: critical ? HP.red : identity.accent) {
-                BrandMark(kind: identity.mark, size: 12, tint: HP.text)
+            ring(tight.flatMap { $0.fillShare(mode) }, color: critical ? HP.red : identity.accent, tuck: tuck) { color in
+                BrandMark(kind: identity.mark, size: 12, tint: color)
             }
         }
     }
@@ -1286,14 +1286,14 @@ struct RailView: View {
 
     /// Active sessions, one short arc each (amber waits on you), so a count
     /// never reads as a percentage.
-    private var sessionReadout: some View {
+    private func sessionReadout(_ tuck: CGFloat) -> some View {
         let live = sessionStore.sessions
             .filter { $0.activity <= .shell }
             .sorted { $0.activity < $1.activity }
         let colors = live.prefix(Self.sessionSlots).map { session in
             session.activity == .needsInput ? HP.amber : ProviderIdentity.identity(for: session.providerID).accent
         }
-        return readout("\(live.count)", unit: nil,
+        return readout("\(live.count)", unit: nil, tuck: tuck,
                        tint: needsYou ? HP.amber : (live.isEmpty ? HP.text3 : HP.text)) {
             ZStack {
                 // While a session waits on you the track itself turns amber,
@@ -1307,19 +1307,28 @@ struct RailView: View {
                         .stroke(color, style: StrokeStyle(lineWidth: ringLine, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
-                icon("terminal")
+                icon("terminal", color: needsYou ? HP.amber : (colors.first ?? HP.text2))
+                    .offset(y: -5.9 * tuck)
             }
-            .frame(width: ringSize, height: ringSize)
+            .frame(width: diameter(tuck), height: diameter(tuck))
         }
     }
 
     static let sessionSlots = 6
 
-    /// A ring with its icon in the middle and the value underneath.
-    private func readout<Ring: View>(_ number: String?, unit: String?, tint: Color,
+    private func diameter(_ tuck: CGFloat) -> CGFloat {
+        ringSize + (RailWave.faceRadius * 2 - ringSize) * tuck
+    }
+
+    /// Tuck the value into the open arc as the dial leaves the tab. Both
+    /// pieces stay on one face without a separate label or moving border.
+    private func readout<Ring: View>(_ number: String?, unit: String?, tuck: CGFloat, tint: Color,
                                      @ViewBuilder ring: () -> Ring) -> some View {
-        VStack(spacing: ringToValue) {
+        let restY = (ringSize + ringToValue) / 2
+        let labelWidth = readoutWidth + (24 - readoutWidth) * min(1, tuck * 3)
+        return ZStack {
             ring()
+                .offset(y: -(Self.valueHeight + ringToValue) / 2 * (1 - tuck))
             // Rasterise labels at twice the resting resolution. A lens
             // transform otherwise upscales an 11pt text layer and blurs it.
             Group {
@@ -1334,28 +1343,31 @@ struct RailView: View {
             .font(.system(size: bottom ? 22 : 23, weight: .medium))
             .monospacedDigit()
             .lineLimit(1)
-            .fixedSize()
-            .scaleEffect(0.5)
+            .minimumScaleFactor(0.72)
+            .frame(width: 2 * labelWidth)
+            .scaleEffect(0.5 - 0.05 * tuck)
             .frame(width: readoutWidth, height: Self.valueHeight)
+            .offset(y: restY + (5.9 - restY) * tuck)
         }
         .frame(width: readoutWidth, height: ringSize + ringToValue + Self.valueHeight)
     }
 
-    private func ring<Center: View>(_ share: Double?, color: Color,
-                                    @ViewBuilder center: () -> Center) -> some View {
-        let dial = RailDial(share: share, bottom: bottom)
-        let origin = CGPoint(x: ringSize / 2, y: ringSize / 2)
+    private func ring<Center: View>(_ share: Double?, color: Color, tuck: CGFloat,
+                                    @ViewBuilder center: (Color) -> Center) -> some View {
+        let dial = RailDial(share: share, bottom: bottom, tuck: tuck)
+        let size = diameter(tuck)
+        let origin = CGPoint(x: size / 2, y: size / 2)
         let stroke = StrokeStyle(lineWidth: ringLine, lineCap: .round)
         func arc(to angle: Double) -> Path {
             var p = Path()
-            p.addArc(center: origin, radius: dial.radius, startAngle: .degrees(RailDial.start),
+            p.addArc(center: origin, radius: dial.radius, startAngle: .degrees(dial.start),
                      endAngle: .degrees(angle), clockwise: false)
             return p
         }
         return ZStack {
-            arc(to: RailDial.start + RailDial.sweep).stroke(HP.track, style: stroke)
+            arc(to: dial.start + dial.sweep).stroke(HP.track, style: stroke)
             if let marker = dial.marker {
-                if dial.end > RailDial.start {
+                if dial.end > dial.start {
                     arc(to: dial.end).stroke(color, style: stroke)
                 }
                 // Avoid a second pulse on all the dots when a single dial
@@ -1363,23 +1375,22 @@ struct RailView: View {
                 Circle().fill(color)
                     .frame(width: 5.3, height: 5.3)
                     .overlay { Circle().strokeBorder(Dynamic.color(dark: .black, light: .white), lineWidth: 0.55) }
-                    .scaleEffect(state.magnifiesDials ? 1 : 1 + 0.32 * lift)
-                    .animation(response, value: engaged)
                     .offset(x: marker.x, y: marker.y)
             }
-            center()
+            center(dial.fraction == nil ? HP.text2 : color)
+                .offset(y: -5.9 * tuck)
         }
-        .frame(width: ringSize, height: ringSize)
+        .frame(width: size, height: size)
         .transaction { $0.animation = nil }
     }
 
-    private func icon(_ symbol: String) -> some View {
+    private func icon(_ symbol: String, color: Color) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 22, weight: .semibold))
             .fixedSize()
             .scaleEffect(0.5)
             .frame(width: 14, height: 14)
-            .foregroundStyle(HP.text2)
+            .foregroundStyle(color)
     }
 
     private var needsYou: Bool { sessionStore.needsInputCount > 0 }
@@ -1387,15 +1398,15 @@ struct RailView: View {
     // MARK: Section targets
 
     @ViewBuilder
-    private func sectionVisual(_ target: RailSlotPolicy.Target) -> some View {
+    private func sectionVisual(_ target: RailSlotPolicy.Target, tuck: CGFloat) -> some View {
         switch target {
-        case .provider(let id): providerReadout(id)
-        case .sessions: sessionReadout
-        case .memory: memoryReadout
-        case .cpu: cpuReadout
+        case .provider(let id): providerReadout(id, tuck: tuck)
+        case .sessions: sessionReadout(tuck)
+        case .memory: memoryReadout(tuck)
+        case .cpu: cpuReadout(tuck)
         case .focus:
             if let focus {
-                AnchorFocusReadout(focus: focus, style: .rail, railWidth: readoutWidth, artworkScale: 2)
+                AnchorFocusReadout(focus: focus, style: .rail, railWidth: readoutWidth + (24 - readoutWidth) * tuck, artworkScale: 2)
                     .scaleEffect(0.5)
                     .frame(width: readoutWidth, height: RailGeometry.slot)
             } else {
@@ -1424,22 +1435,14 @@ struct RailView: View {
     }
 }
 
-/// A single closed contour, including both shoulders and the moving crest.
-/// Coordinates run along the tab, then inward from the fixed display edge.
+/// One stationary silhouette with tangent shoulders at the display edge.
 struct RailSurface: Shape {
-    var side: HotchPrefs.EdgeSide
-    var base: CGSize
-    var wave: RailWave
-    var lift: CGFloat
-
-    var animatableData: CGFloat {
-        get { lift }
-        set { lift = newValue }
-    }
+    let side: HotchPrefs.EdgeSide
+    let base: CGSize
 
     func path(in rect: CGRect) -> Path {
         let bottom = side == .bottom
-        let length = (bottom ? base.width : base.height) + wave.extensionLength
+        let length = bottom ? base.width : base.height
         let depth = bottom ? base.height : base.width
         let start = (bottom ? rect.midX : rect.midY) - length / 2
         func pt(_ along: CGFloat, _ inward: CGFloat) -> CGPoint {
@@ -1448,49 +1451,36 @@ struct RailSurface: Shape {
             case .bottom: CGPoint(x: start + along, y: rect.maxY - inward)
             }
         }
-        let first = depth + (wave.cells.first?.rise ?? 0)
-        let last = depth + (wave.cells.last?.rise ?? 0)
-        let radius = 15 + 3 * lift
+        let radius: CGFloat = 15
         let k = radius * 0.552285
         let t = min(RailGeometry.taper, length / 3.2)
-        let upper = t * (0.56 - 0.095 * lift)
-        let lower = t * (0.80 - 0.16 * lift)
+        let upper = t * 0.56
+        let lower = t * 0.68
         var p = Path()
         if bottom {
             p.move(to: pt(radius, 0))
             p.addCurve(to: pt(0, radius), control1: pt(radius - k, 0), control2: pt(0, radius - k))
-            p.addLine(to: pt(0, first - radius))
-            p.addCurve(to: pt(radius, first), control1: pt(0, first - radius + k), control2: pt(radius - k, first))
+            p.addLine(to: pt(0, depth - radius))
+            p.addCurve(to: pt(radius, depth), control1: pt(0, depth - radius + k), control2: pt(radius - k, depth))
         } else {
             p.move(to: pt(0, -1))
             p.addLine(to: pt(0, 0))
-            p.addCurve(to: pt(upper, first * 0.45), control1: pt(upper * 0.73, 0), control2: pt(upper, t * 0.4))
-            p.addCurve(to: pt(t * 1.5, first), control1: pt(upper, first - t * 0.36),
-                       control2: pt(upper + t * 0.3, first))
-        }
-
-        // Carry each crest past the number, easing into the adjoining dial
-        // with horizontal tangents. The two ends can have different heights.
-        for (a, b) in zip(wave.cells, wave.cells.dropFirst()) where a.rise != b.rise {
-            let from = a.center + (bottom ? 7 : 13) * a.scale
-            let to = b.center - (bottom ? 7 : 9) * b.scale
-            let mid = (from + to) / 2
-            p.addLine(to: pt(from, depth + a.rise))
-            p.addCurve(to: pt(to, depth + b.rise), control1: pt(mid, depth + a.rise),
-                       control2: pt(mid, depth + b.rise))
+            p.addCurve(to: pt(upper, depth * 0.45), control1: pt(upper * 0.73, 0), control2: pt(upper, t * 0.4))
+            p.addCurve(to: pt(t * 1.5, depth), control1: pt(upper, depth - t * 0.36),
+                       control2: pt(upper + t * 0.3, depth))
         }
 
         if bottom {
-            p.addLine(to: pt(length - radius, last))
-            p.addCurve(to: pt(length, last - radius), control1: pt(length - radius + k, last),
-                       control2: pt(length, last - radius + k))
+            p.addLine(to: pt(length - radius, depth))
+            p.addCurve(to: pt(length, depth - radius), control1: pt(length - radius + k, depth),
+                       control2: pt(length, depth - radius + k))
             p.addLine(to: pt(length, radius))
             p.addCurve(to: pt(length - radius, 0), control1: pt(length, radius - k),
                        control2: pt(length - radius + k, 0))
         } else {
-            p.addLine(to: pt(length - t * 1.75, last))
-            p.addCurve(to: pt(length - lower, last * 0.45),
-                       control1: pt(length - lower - t * 0.3, last), control2: pt(length - lower, last - t * 0.36))
+            p.addLine(to: pt(length - t * 1.75, depth))
+            p.addCurve(to: pt(length - lower, depth * 0.45),
+                       control1: pt(length - lower - t * 0.3, depth), control2: pt(length - lower, depth - t * 0.36))
             p.addCurve(to: pt(length, 0), control1: pt(length - lower, t * 0.4), control2: pt(length - lower * 0.73, 0))
             // Close outside the screen so there is no hairline along the bezel.
             p.addLine(to: pt(length, -1))

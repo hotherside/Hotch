@@ -136,7 +136,7 @@ enum WelcomeSnapshot {
         let ring = SpotlightPlacement.ring(around: tab)
         let scene = ZStack(alignment: .topLeading) {
             backdrop(dark: dark)
-            RailSurface(side: .right, base: tab.size, wave: RailWave(lens: .init(), count: 0, bottom: false), lift: 0)
+            RailSurface(side: .right, base: tab.size)
                 .fill(Color.black.opacity(0.9))
                 .overlay(VStack(spacing: 18) {
                     ForEach(0..<3) { index in
