@@ -3,19 +3,17 @@
     <channel>
         <title>Hotch</title>
         <item>
-            <title>2.7.0</title>
-            <pubDate>Sat, 19 Dec 2026 21:22:25 +1100</pubDate>
+            <title>2.7.1</title>
+            <pubDate>Sat, 19 Dec 2026 21:37:58 +1100</pubDate>
             <link>https://github.com/hotherside/Hotch/releases/latest</link>
-            <sparkle:version>2.7.0</sparkle:version>
-            <sparkle:shortVersionString>2.7.0</sparkle:shortVersionString>
+            <sparkle:version>2.7.1</sparkle:version>
+            <sparkle:shortVersionString>2.7.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **Choose White, Black or Liquid Glass** in Settings → Where Hotch lives → Appearance. Black meets the bezel with a pure black edge, even on hover. The tab, its card and its alerts share the same finish.
-- **Open dials on the edge and by the Dock.** A small dot marks each percentage. The curves soften as you hover, while the numbers stay in place. Reduce Motion keeps the shape still.
-- **See where your plan stands.** Open Claude or Codex in the card to see each window’s usage and reset time. Estimates appear separately from the measured reading.
-- **Look back 90 minutes.** Select a plan window to see how much you used in five-minute intervals. Gaps in the readings stay blank, and a reset doesn’t count as new usage.
+            <description sparkle:format="markdown"><![CDATA[- **One setting for plan usage, CPU and RAM.** Choose Used or Remaining in Settings → Display → Meters show. Remaining shows idle CPU and the memory left after subtracting Memory Used, including reclaimable cache. The numbers, dials and charts follow your choice. Memory pressure still comes from macOS.
+- **Enlarge the tab on hover** in Settings → Where Hotch lives. The Detailed side tab can widen toward the card while staying flush with the screen edge. It stays fixed by default. Minimal, the Dock and Reduce Motion keep their original size.
 
 ]]></description>
-            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.7.0/Hotch-2.7.0-update.zip" length="6752323" type="application/octet-stream" sparkle:edSignature="znsnCc0RmjI11stK5u3j7rEJJVciINVk331p+WUR3l+mee0bnQyZNAXk/0Hst6IA42y+gM0Vlhn2j72dIEAwAw=="/>
+            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.7.1/Hotch-2.7.1-update.zip" length="6779854" type="application/octet-stream" sparkle:edSignature="wlkgjFBV6cbJ8fOq5DQlyHdrAu1vIMJkV/sFCr8Ov0nrepBqqy3VUZarWn3B4OKtwPtZsOr78XjyOMFapvbUCg=="/>
         </item>
     </channel>
 </rss>
