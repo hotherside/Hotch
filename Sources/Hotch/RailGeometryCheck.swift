@@ -80,7 +80,9 @@ enum RailGeometryCheck {
             let label = dock ? "Dock" : "side"
             let frame = CGRect(x: -400, y: -256, width: dock ? 200 : 40, height: dock ? 44 : 228)
             func position(_ point: CGPoint) -> CGFloat? {
-                RailGeometry.dialPosition(at: point, in: frame, bottom: dock, count: 4)
+                let along = dock ? point.x - frame.minX : frame.maxY - point.y
+                return RailWave.cursor(at: along, side: dock ? .bottom : .right, count: 4, amount: 0,
+                                       base: frame.size, canvas: frame.size, anchor: 0)
             }
             check("\(label): slot centres are stable on a secondary display", (0..<4).allSatisfy { i in
                 let c = RailGeometry.center(i, bottom: dock)
@@ -91,8 +93,8 @@ enum RailGeometryCheck {
                   position(frame.origin) == (dock ? 0 : 3) &&
                   position(CGPoint(x: frame.maxX, y: frame.maxY)) == (dock ? 3 : 0))
             let levels = RailLens.levels.map { 1 + RailLens.growth(level: $0) }
-            check("\(label): Off to 1.8x, with a visible 1.6x standard lift",
-                  levels.first == 1 && levels.last == 1.8 && levels[RailLens.standardLevel] == 1.6 &&
+            check("\(label): Off to 3x, with 2.5x as the standard lift",
+                  levels.first == 1 && levels.last == 3 && levels[RailLens.standardLevel] == 2.5 &&
                   zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 })
             check("\(label): resting and hover sizes are independent", RailLens.sizes.allSatisfy { step in
                 let scale = RailLens.scale(size: step)
@@ -100,23 +102,25 @@ enum RailGeometryCheck {
                 let center = RailGeometry.center(2, bottom: dock) * scale
                 let p = dock ? CGPoint(x: large.minX + center, y: large.midY)
                              : CGPoint(x: large.midX, y: large.maxY - center)
-                let slot = RailGeometry.dialPosition(at: p, in: large, bottom: dock, count: 4, scale: scale)
-                return abs((slot ?? -1) - 2) < 0.001
+                let along = (dock ? p.x - large.minX : large.maxY - p.y) / scale
+                let slot = RailWave.cursor(at: along, side: dock ? .bottom : .right, count: 4, amount: 0,
+                                           base: frame.size, canvas: frame.size, anchor: 0)
+                return abs(slot - 2) < 0.001
             })
             func wave(_ cursor: CGFloat) -> RailWave {
-                RailWave(lens: RailLens(position: cursor, amount: 0.8), count: 4, bottom: dock)
+                RailWave(lens: RailLens(position: cursor, amount: RailWave.maxGrowth), count: 4, bottom: dock)
             }
             let leading = wave(0).cells
             check("\(label): centred dial leads with a gentle falloff",
-                  leading[0].scale > leading[1].scale && leading[1].scale > 1 && leading[2].scale == 1)
+                  zip(leading, [3.0, 2.5, 1.5, 1]).allSatisfy { abs($0.scale - $1) < 0.001 })
             check("\(label): magnification crosses the boundary continuously",
                   wave(0.5).cells[0].scale == wave(0.5).cells[1].scale &&
                   abs(wave(0.499).cells[0].scale - wave(0.501).cells[0].scale) < 0.004)
             check("\(label): the wave fits and readings stay apart at maximum growth", (0...300).allSatisfy { step in
                 let layout = wave(CGFloat(step) / 100)
-                return layout.extensionLength <= 27 &&
+                return layout.extensionLength <= 175 &&
                     zip(layout.cells, layout.cells.dropFirst()).allSatisfy { a, b in
-                        b.center - a.center > 17 * (a.scale + b.scale)
+                        b.center - a.center > a.radius + b.radius + 6
                     }
             })
         }
@@ -127,12 +131,19 @@ enum RailGeometryCheck {
         }
         let fast = sweep(hz: 120), normal = sweep(hz: 60)
         check("different refresh rates agree on entry", abs(fast.amount - normal.amount) < 0.001 &&
-              fast.position == 3 && fast.amount > 0.5 && fast.amount < 0.6)
+              fast.position == 3 && fast.amount > 1.25 && fast.amount < 1.5)
         let reversing = fast.following(0, level: 6, elapsed: 1 / 120)
         check("rapid reversal moves continuously", reversing.position < 3 && reversing.position > 2)
         var leaving = reversing
         for _ in 0..<40 { leaving = leaving.following(nil, level: 6, elapsed: 1 / 60) }
         check("exiting stops the animation at rest", leaving == RailLens())
+        for hz in [60, 120] {
+            var exiting = RailLens(position: 2, amount: RailWave.maxGrowth)
+            for _ in 0..<(hz * 35 / 100) {
+                exiting = exiting.following(nil, level: RailLens.levels.upperBound, elapsed: 1 / Double(hz))
+            }
+            check("3x releases fully within 350 ms at \(hz) Hz", exiting == RailLens())
+        }
         let saved = RailGeometry.count
         defer { RailGeometry.count = saved }
         for count in 1...RailGeometry.maxCount {
@@ -155,19 +166,51 @@ enum RailGeometryCheck {
                 let dock = side == .bottom
                 let base = dock ? CGSize(width: RailGeometry.bottomWidth, height: 44) : bounds.size
                 let canvas = RailWave.canvas(base: base, bottom: dock)
-                let surface = RailSurface(side: side, base: base).path(in: CGRect(origin: .zero, size: canvas))
-                let frame = surface.cgPath.boundingBox
-                check("\(side), \(count): dial overlaps the fixed tab and extends beyond it", (0..<count).allSatisfy { i in
-                    let wave = RailWave(lens: RailLens(position: CGFloat(i), amount: 0.8), count: count, bottom: dock)
-                    let cell = wave.cells[i]
-                    let p = wave.position(cell, side: side, base: base, canvas: canvas)
-                    let radius = RailWave.faceRadius * cell.scale
-                    let face = CGRect(origin: p, size: .zero).insetBy(dx: -radius, dy: -radius)
-                    let inside = face.intersection(frame)
-                    let overlap = (dock ? inside.height : inside.width) / face.width
-                    return overlap > 0.3 && overlap < 0.6 && CGRect(origin: .zero, size: canvas).contains(face) &&
-                        wave.contains(p, side: side, base: base, canvas: canvas) &&
-                        !wave.contains(.zero, side: side, base: base, canvas: canvas)
+                let thickness = dock ? base.height : base.width
+                let baseline = (thickness - RailWave.diameter(bottom: dock)) / 2
+                let span = (dock ? canvas.width - base.width : canvas.height - base.height) / 2
+                check("\(side), \(count): fixed baseline, exact diameter, safe ends and stable cursor", RailLens.levels.allSatisfy { level in
+                    let amount = RailLens.growth(level: level)
+                    for anchor in [-span, 0, span] {
+                        for step in 0...((count - 1) * 8) {
+                            let x = CGFloat(step) / 8
+                            let row = RailWave(lens: RailLens(position: x, amount: amount), count: count, bottom: dock)
+                            var centers: [CGFloat] = []
+                            for cell in row.cells {
+                                let p = row.position(cell, side: side, base: base, canvas: canvas, anchor: anchor)
+                                let depth = dock ? canvas.height - p.y : side == .right ? canvas.width - p.x : p.x
+                                let radius = cell.radius
+                                let face = CGRect(origin: p, size: .zero).insetBy(dx: -radius, dy: -radius)
+                                let art = cell.diameter + (RailWave.faceRadius * 2 - cell.diameter) * cell.tuck
+                                guard abs(depth - radius - baseline) < 0.001,
+                                      abs(art * cell.artworkScale - 2 * radius) < 0.001,
+                                      CGRect(origin: .zero, size: canvas).contains(face),
+                                      row.contains(p, side: side, base: base, canvas: canvas, anchor: anchor) else { return false }
+                                centers.append(dock ? p.x : p.y)
+                            }
+                            let i = Int(x), j = min(i + 1, count - 1)
+                            let along = centers[i] + (centers[j] - centers[i]) * (x - CGFloat(i))
+                            let cursor = RailWave.cursor(at: along, side: side, count: count, amount: amount,
+                                                         base: base, canvas: canvas, anchor: anchor)
+                            guard abs(cursor - x) < 0.002 else { return false }
+                        }
+                    }
+                    return true
+                })
+            }
+            if count == 4 {
+                let base = bounds.size
+                let canvas = RailWave.canvas(base: base, bottom: false)
+                let wave = RailWave(lens: RailLens(position: 1.5, amount: RailWave.maxGrowth), count: 4, bottom: false)
+                let gap = CGPoint(x: canvas.width - base.width - 12, y: canvas.height / 2)
+                check("crossing between raised dials sustains hover and passes clicks through",
+                      wave.contains(gap, side: .right, base: base, canvas: canvas, tracking: true) &&
+                      !wave.contains(gap, side: .right, base: base, canvas: canvas))
+                let short = CGSize(width: canvas.width, height: base.height + 90)
+                let limit = RailWave.limit(bottom: false, base: base, canvas: short)
+                check("a short display limits spread before it clips an end", (0...60).allSatisfy { step in
+                    let lens = RailLens(position: CGFloat(step) / 20, amount: limit)
+                    return base.height + RailWave(lens: lens, count: 4, bottom: false).extensionLength <= short.height
                 })
             }
             check("\(count) readouts: alerts follow centred Dock readings",

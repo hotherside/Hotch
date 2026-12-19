@@ -529,18 +529,29 @@ enum CardMotionCheck {
                 script.point = dial(0)
                 observe(0.28)
                 check("\(tag): magnification reaches its visible target", !open &&
-                      (HMotion.reduceMotion ? rail.state.lens.amount == 0 : rail.state.wave.cells[0].scale > 1.75))
+                      (HMotion.reduceMotion ? rail.state.lens.amount == 0 : rail.state.wave.cells[0].scale > 2.8))
                 check("\(tag): expanded artwork is clickable", rail.hitTest(raised, tab: base) == !HMotion.reduceMotion)
                 script.point = dial(1)
                 observe(size == 2 ? 1.75 : 0.32)
                 check("\(tag): dwell never opens while browsing", !open && (HMotion.reduceMotion ||
-                      (rail.state.wave.cells[1].scale > 1.75 && rail.state.wave.cells[0].scale < 1.3)))
+                      (rail.state.wave.cells[1].scale > 2.8 && rail.state.wave.cells[0].scale > 2 &&
+                       rail.state.wave.cells[0].scale < rail.state.wave.cells[1].scale)))
+                if !HMotion.reduceMotion {
+                    let row = rail.state.wave
+                    let p = row.position(row.cells[1], side: side, base: rail.state.baseSize,
+                                         canvas: rail.state.canvas, anchor: rail.state.canvasAnchor)
+                    script.point = CGPoint(x: canvas.minX + p.x * scale, y: canvas.maxY - p.y * scale)
+                    observe(0.28)
+                    check("\(tag): the displaced centre remains under the lens",
+                          rail.hitTest(script.point, tab: base) && rail.state.lens.position.rounded() == 1 && !open)
+                }
                 rail.tapped()
                 observe(0.46)
                 let placed = card.frame
                 let gap = bottom ? placed.minY - base.maxY : side == .right ? base.minX - placed.maxX : placed.minX - base.maxX
                 check("\(tag): click opens beside the resting tab", open && !card.pinned &&
-                      gap >= RailGeometry.cardGap - 1 && rail.state.lens.amount == 0)
+                      gap >= RailGeometry.cardGap - 1 && rail.state.lens.amount == 0,
+                      "open \(open), pinned \(card.pinned), gap \(gap), magnification above rest \(rail.state.lens.amount)")
                 script.point = CGPoint(x: placed.midX, y: placed.midY)
                 observe(0.36)
                 check("\(tag): card remains open on entry", open && card.frame.origin == placed.origin)

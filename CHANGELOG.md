@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.6
+
+- **A smoother sweep across the dials.** The dial under your pointer grows towards the desktop. The next two dials grow progressively less, all from the same baseline. The tab keeps its depth against the bezel or beside the Dock.
+- **See which dial you’re reading.** A small label follows the active dial. Hover as long as you like and click to open the full card.
+- **More control over scale.** In Settings → Where Hotch lives, Size sets the resting dials from 80% to 160%. Magnification now runs from Off to 3× and defaults to 2.5×. Your slider position carries over, so the previous maximum now gives you 3×. Reduce Motion keeps the dials still.
+
 ## 2.7.5
 
 - **Dials lift off the edge.** Hover over a dial on either side of the screen or beside the Dock. Its number moves inside the arc as the dial grows, and the tab stays still. Click the dial to open the card.

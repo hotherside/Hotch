@@ -417,6 +417,8 @@ final class RailState: ObservableObject {
     var magnifiesDials: Bool { magnificationLevel > 0 }
     @Published var dialSize = RailLens.standardSize
     @Published var lens = RailLens()
+    @Published var canvasAnchor: CGFloat = 0
+    @Published var availableLength: CGFloat = .greatestFiniteMagnitude
     var scale: CGFloat { isMinimal ? 1 : RailLens.scale(size: dialSize) }
     var baseSize: CGSize { RailController.size(side: side, style: style) }
     var size: CGSize { CGSize(width: baseSize.width * scale, height: baseSize.height * scale) }
@@ -426,7 +428,11 @@ final class RailState: ObservableObject {
     var canvas: CGSize {
         let base = baseSize
         guard magnifiesDials, !isMinimal, !dragging else { return base }
-        return RailWave.canvas(base: base, bottom: side == .bottom)
+        let bottom = side == .bottom
+        var result = RailWave.canvas(base: base, bottom: bottom, scale: scale)
+        if bottom { result.width = min(result.width, availableLength / scale) }
+        else { result.height = min(result.height, availableLength / scale) }
+        return result
     }
 
     var wave: RailWave { RailWave(lens: lens, count: readouts.count, bottom: side == .bottom) }
@@ -602,7 +608,7 @@ final class RailController {
         guard dragStart == nil, !landing else { return }
         state.lens = RailLens()
         panel.hasShadow = state.side == .bottom
-        panel.setFrame(canvasFrame, display: true)
+        placeCanvas()
         if state.phase == .alert { showLabel() }
         if state.phase == .expanded { card.reposition() }
         shadow.follow(for: 0.05)
@@ -656,19 +662,19 @@ final class RailController {
         return frame(for: CGSize(width: ceil(size.width * state.scale), height: ceil(size.height * state.scale)))
     }
 
-    /// The card and the pointer always use the resting footprint. Hit testing
-    /// extends to the raised dials only after the pointer enters this area.
-    var restingFrame: CGRect {
-        let canvas = canvasFrame
-        let size = state.size
-        switch state.side {
-        case .bottom:
-            return CGRect(x: canvas.midX - size.width / 2, y: canvas.minY, width: size.width, height: size.height)
-        case .left, .right:
-            let x = state.side == .right ? canvas.maxX - size.width : canvas.minX
-            return CGRect(x: x, y: canvas.midY - size.height / 2, width: size.width, height: size.height)
+    /// Size the window once. Clamp the resting tab independently so the
+    /// transparent room for the lens cannot displace it near a corner.
+    private func placeCanvas() {
+        let bottom = state.side == .bottom
+        if let screen {
+            state.availableLength = bottom ? screen.frame.width - Self.dock.gap * 2 : screen.visibleFrame.height - 12
         }
+        let canvas = canvasFrame, rest = restingFrame
+        state.canvasAnchor = (bottom ? rest.midX - canvas.midX : canvas.midY - rest.midY) / state.scale
+        panel.setFrame(canvas, display: true)
     }
+
+    var restingFrame: CGRect { frame(for: state.size) }
 
     /// The alert's label, for the motion check's pointer.
     var alertLabelFrame: CGRect { label.frame }
@@ -680,7 +686,7 @@ final class RailController {
     func start() {
         state.side = prefs.edgeSide
         panel.hasShadow = state.side == .bottom
-        panel.setFrame(canvasFrame, display: true)
+        placeCanvas()
         panel.orderFrontRegardless()
         applyVisibility()
         card.deps.system.setDemand(.menuBar, for: "rail")
@@ -722,7 +728,7 @@ final class RailController {
         }
         state.side = prefs.edgeSide
         panel.hasShadow = state.side == .bottom
-        panel.setFrame(canvasFrame, display: true)
+        placeCanvas()
         if state.phase == .alert { showLabel() }
         card.reposition()
         shadow.follow(for: 0.05)
@@ -759,6 +765,9 @@ final class RailController {
 
     func expand(pinned: Bool = false) {
         set(.expanded)
+        // Begin yielding to the card on this click, even if the display
+        // link stopped while the pointer rested on a magnified dial.
+        follow(nil)
         let side = state.side
         card.pinned = pinned
         let edge: RailGeometry.Side = side == .bottom ? .bottom : (side == .right ? .right : .left)
@@ -820,8 +829,9 @@ final class RailController {
             if displayLink != nil { stopDisplayLink() }
             return
         }
-        let next = HMotion.reduceMotion ? RailLens() : prior.following(position, level: state.magnificationLevel,
-                                                                        elapsed: now - (lastFrame ?? (now - 0.012)))
+        let limit = RailWave.limit(bottom: state.side == .bottom, base: state.baseSize, canvas: state.canvas)
+        let next = HMotion.reduceMotion ? RailLens() : prior.following(
+            position, level: state.magnificationLevel, elapsed: now - (lastFrame ?? (now - 0.012)), limit: limit)
         guard next != prior else { stopDisplayLink(); return }
         lastFrame = now
         state.lens = next
@@ -835,13 +845,14 @@ final class RailController {
 
     /// Ignore the transparent canvas so that neighbouring windows remain
     /// clickable. Once the lens rises its visible extension also accepts taps.
-    func hitTest(_ point: CGPoint, tab: CGRect) -> Bool {
+    func hitTest(_ point: CGPoint, tab: CGRect, tracking: Bool = false) -> Bool {
         if tab.contains(point) { return true }
         guard state.lens.amount > 0, panel.frame.contains(point) else { return false }
         let canvas = state.canvas
         let local = CGPoint(x: (point.x - panel.frame.minX) / state.scale,
                             y: (panel.frame.maxY - point.y) / state.scale)
-        return state.wave.contains(local, side: state.side, base: state.baseSize, canvas: canvas)
+        return state.wave.contains(local, side: state.side, base: state.baseSize, canvas: canvas,
+                                   anchor: state.canvasAnchor, tracking: tracking)
     }
 
     private func tick() {
@@ -851,7 +862,7 @@ final class RailController {
         let hit = hitTest(point, tab: tab)
         let preview = prefs.previewingMagnification && state.phase == .collapsed && !state.isMinimal
         if !NotchPanel.unseen, pointer.buttons() == 0 {
-            let ignore = (!hit && panel.frame.contains(point)) ||
+            let ignore = !hit ||
                 (stepAside && !state.hovering && state.phase == .collapsed)
             if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
         }
@@ -874,14 +885,15 @@ final class RailController {
             case .bottom: atEdge = point.y < tab.minY + 6
             }
             let visible = !stepAside || state.hovering || atEdge || state.phase == .alert
-            let over = (hit || atBottom) && !onAlert && visible
+            let crossing = state.hovering && !hit && hitTest(point, tab: tab, tracking: true)
+            let over = (hit || crossing || atBottom) && !onAlert && visible
             setHovering(over)
             var position: CGFloat?
             if over, state.magnifiesDials, !state.isMinimal, state.phase == .collapsed {
-                // Project back to the stationary slots. Never chase a dial
-                // as it grows, including at the two ends of the wave.
-                position = RailGeometry.dialPosition(at: point, in: tab, bottom: bottom,
-                                                     count: state.readouts.count, scale: state.scale)
+                let along = bottom ? point.x - panel.frame.minX : panel.frame.maxY - point.y
+                position = RailWave.cursor(at: along / state.scale, side: state.side,
+                                           count: state.readouts.count, amount: state.lens.amount,
+                                           base: state.baseSize, canvas: state.canvas, anchor: state.canvasAnchor)
             }
             follow(position)
         case .expanded:
@@ -983,7 +995,7 @@ final class RailController {
                 guard let self else { return }
                 self.landing = false
                 self.state.dragging = false
-                self.panel.setFrame(self.canvasFrame, display: true)
+                self.placeCanvas()
                 self.shadow.follow()
                 self.applyVisibility()
                 Haptics.tap()
@@ -1086,13 +1098,14 @@ struct RailView: View {
 
     /// A long, tangent curve lets the rail flow out of the display edge.
     static let taper = RailGeometry.taper
-    static let ring: CGFloat = 27
     static let ringLine: CGFloat = 2
     static let valueHeight: CGFloat = 13
     private var ringToValue: CGFloat { bottom ? 0 : 1 }
     // Leave space over the ring even beside a 44pt Dock.
-    private var ringSize: CGFloat { bottom ? Self.ring - 3 : Self.ring }
+    private var ringSize: CGFloat { RailWave.diameter(bottom: bottom) }
     private var ringLine: CGFloat { Self.ringLine }
+    // Preserve type and symbol detail through the largest lens transform.
+    private let resolution: CGFloat = 3
 
     /// The slot an alert is about, so its label sits level with it: sessions
     /// for an agent, the provider for a plan limit, memory or CPU for the Mac.
@@ -1127,7 +1140,7 @@ struct RailView: View {
     // MARK: Body
 
     @ViewBuilder
-    private var outline: some View {
+    private func outline(_ wave: RailWave) -> some View {
         if state.isMinimal {
             Capsule().fill(needsYou ? HP.amber : (state.finish.solid ?? HP.text2))
                 .padding(.horizontal, 1)
@@ -1135,9 +1148,14 @@ struct RailView: View {
             GlassBackground(radius: 14, finish: state.finish)
                 .padding(bottom ? .horizontal : .vertical, Self.taper * 0.4)
         } else {
-            let shape = RailSurface(side: state.side, base: state.baseSize)
+            let base = state.baseSize
+            let surface = CGSize(width: base.width + (bottom ? wave.extensionLength : 0),
+                                 height: base.height + (bottom ? 0 : wave.extensionLength))
+            let shift = wave.offset(bottom: bottom, base: base, canvas: size, anchor: state.canvasAnchor)
+            let shape = RailSurface(side: state.side, base: surface)
             GlassShape(shape: shape, finish: state.finish)
                 .overlay { shape.fill(stateTint) }
+                .offset(x: bottom ? shift : 0, y: bottom ? 0 : shift)
                 .animation(response, value: engaged)
         }
     }
@@ -1160,9 +1178,12 @@ struct RailView: View {
         let wave = state.wave
         Button(action: onTap) {
             ZStack {
-                outline
+                outline(wave)
                 if !state.isMinimal {
                     dialReadouts(wave)
+                    if state.hovering, state.phase == .collapsed, state.lens.amount > 0, !wave.cells.isEmpty {
+                        hoverName(wave)
+                    }
                 } else if needsYou {
                     Image(systemName: "exclamationmark")
                         .font(.system(size: 10, weight: .bold))
@@ -1224,9 +1245,48 @@ struct RailView: View {
                         .offset(y: faceY)
                 }
                 .transaction { $0.animation = nil }
-                .scaleEffect(cell.scale)
-                .position(wave.position(cell, side: state.side, base: base, canvas: size))
+                .scaleEffect(cell.artworkScale)
+                .position(wave.position(cell, side: state.side, base: base, canvas: size, anchor: state.canvasAnchor))
         }
+    }
+
+    private func hoverName(_ wave: RailWave) -> some View {
+        let index = min(wave.cells.count - 1, Int(state.lens.position.rounded()))
+        let name: String = switch state.readouts[index] {
+        case .provider(let id): store.usages.first { $0.providerID == id }?.displayName ?? Fmt.humanize(key: id)
+        case .sessions: "Sessions"
+        case .cpu: "CPU"
+        case .memory: "Memory"
+        case .focus: "Focus"
+        }
+        let cell = wave.cells[index]
+        let p = wave.position(cell, side: state.side, base: state.baseSize, canvas: size, anchor: state.canvasAnchor)
+        let scale = state.scale
+        let base = state.baseSize
+        let depth = bottom ? size.height - p.y : state.side == .right ? size.width - p.x : p.x
+        let edge = max(cell.radius, (bottom ? base.height : base.width) - depth) + (bottom ? 25 : 12) / scale
+        let x = bottom ? min(size.width - 48 / scale, max(48 / scale, p.x)) :
+            state.side == .right ? p.x - edge : p.x + edge
+        let alignment: Alignment = bottom ? .center : state.side == .right ? .trailing : .leading
+        return Text(name)
+            .font(.system(size: 13))
+            .foregroundStyle(HP.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 11)
+            .frame(maxWidth: 94, minHeight: 26, maxHeight: 26)
+            .fixedSize(horizontal: true, vertical: false)
+            .background {
+                let shape = RailNameShape(side: state.side)
+                GlassShape(shape: shape, finish: .liquidGlass)
+                    .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+            }
+            .scaleEffect(1 / scale, anchor: bottom ? .center : state.side == .right ? .trailing : .leading)
+            .frame(width: bottom ? 100 : 0, height: 26, alignment: alignment)
+            .position(x: x, y: bottom ? p.y - edge : p.y)
+            .opacity(min(1, state.lens.amount / 0.24))
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
     }
 
     private var summary: String {
@@ -1329,23 +1389,21 @@ struct RailView: View {
         return ZStack {
             ring()
                 .offset(y: -(Self.valueHeight + ringToValue) / 2 * (1 - tuck))
-            // Rasterise labels at twice the resting resolution. A lens
-            // transform otherwise upscales an 11pt text layer and blurs it.
             Group {
                 if let number {
                     Text(number).foregroundStyle(tint)
-                        + Text(unit ?? "").font(.system(size: 19, weight: .medium))
+                        + Text(unit ?? "").font(.system(size: 9.5 * resolution, weight: .medium))
                             .foregroundStyle(tint.opacity(0.83))
                 } else {
                     Text("–").foregroundStyle(HP.text3)
                 }
             }
-            .font(.system(size: bottom ? 22 : 23, weight: .medium))
+            .font(.system(size: (bottom ? 11 : 11.5) * resolution, weight: .medium))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.72)
-            .frame(width: 2 * labelWidth)
-            .scaleEffect(0.5 - 0.05 * tuck)
+            .frame(width: resolution * labelWidth)
+            .scaleEffect((1 - 0.1 * tuck) / resolution)
             .frame(width: readoutWidth, height: Self.valueHeight)
             .offset(y: restY + (5.9 - restY) * tuck)
         }
@@ -1386,9 +1444,9 @@ struct RailView: View {
 
     private func icon(_ symbol: String, color: Color) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 22, weight: .semibold))
+            .font(.system(size: 11 * resolution, weight: .semibold))
             .fixedSize()
-            .scaleEffect(0.5)
+            .scaleEffect(1 / resolution)
             .frame(width: 14, height: 14)
             .foregroundStyle(color)
     }
@@ -1406,8 +1464,9 @@ struct RailView: View {
         case .cpu: cpuReadout(tuck)
         case .focus:
             if let focus {
-                AnchorFocusReadout(focus: focus, style: .rail, railWidth: readoutWidth + (24 - readoutWidth) * tuck, artworkScale: 2)
-                    .scaleEffect(0.5)
+                AnchorFocusReadout(focus: focus, style: .rail, railWidth: readoutWidth + (24 - readoutWidth) * tuck,
+                                   artworkScale: resolution)
+                    .scaleEffect(1 / resolution)
                     .frame(width: readoutWidth, height: RailGeometry.slot)
             } else {
                 Image(systemName: "timer").font(.system(size: 12, weight: .semibold)).foregroundStyle(HP.text3)
@@ -1435,7 +1494,29 @@ struct RailView: View {
     }
 }
 
-/// One stationary silhouette with tangent shoulders at the display edge.
+/// The small pointer is part of the same material as the name.
+private struct RailNameShape: Shape {
+    let side: HotchPrefs.EdgeSide
+
+    func path(in rect: CGRect) -> Path {
+        let path = Path(roundedRect: rect, cornerRadius: 12, style: .continuous)
+        func point(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
+            switch side {
+            case .bottom: CGPoint(x: rect.midX + u, y: rect.maxY + v)
+            case .right: CGPoint(x: rect.maxX + v, y: rect.midY + u)
+            case .left: CGPoint(x: rect.minX - v, y: rect.midY + u)
+            }
+        }
+        var tip = Path()
+        tip.move(to: point(-7, -2))
+        tip.addCurve(to: point(0, 5), control1: point(-3, 0), control2: point(-2, 5))
+        tip.addCurve(to: point(7, -2), control1: point(2, 5), control2: point(3, 0))
+        tip.closeSubpath()
+        return path.union(tip)
+    }
+}
+
+/// A constant-depth tab with tangent shoulders at the display edge.
 struct RailSurface: Shape {
     let side: HotchPrefs.EdgeSide
     let base: CGSize
