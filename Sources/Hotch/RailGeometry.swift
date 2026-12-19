@@ -97,20 +97,31 @@ struct RailDialHover: Equatable {
     var scale: CGFloat = 1
     var offset: CGSize = .zero
 
-    init(index: Int, position: CGFloat?, bottom: Bool) {
-        guard let position else { return }
+    static let levels = 0...8
+    static let standardLevel = 6
+
+    /// Off, then 6–20% on the sides. Reserve room above the marker
+    /// and below the label even at the minimum 44pt Dock height.
+    static func growth(level: Int, bottom: Bool) -> CGFloat {
+        guard level > 0 else { return 0 }
+        let side = 0.04 + 0.02 * CGFloat(min(level, levels.upperBound))
+        return bottom ? min(0.11, side * 9 / 16) : side
+    }
+
+    init(index: Int, position: CGFloat?, bottom: Bool, level: Int) {
+        guard let position, level > 0 else { return }
+        let growth = Self.growth(level: level, bottom: bottom)
         let distance = CGFloat(index) - position
         // A small plateau keeps the dial steady over its central glyph.
         let t = min(1, max(0, (abs(distance) - 0.16) / 1.02))
         let weight = 1 - t * t * (3 - 2 * t)
         let spread = sin(max(-1, min(1, distance)) * .pi / 2)
+        scale += growth * weight
         if bottom {
-            // Leave room for the marker above the dial in a 44pt Dock.
-            scale += 0.09 * weight
-            offset = CGSize(width: 1.9 * spread, height: 1.25 * weight)
+            let factor = growth / 0.09
+            offset = CGSize(width: 1.9 * spread * factor, height: min(1.4, 1.25 * factor) * weight)
         } else {
-            scale += 0.16 * weight
-            offset.height = 3.6 * spread
+            offset.height = 3.6 * spread * (growth / 0.16)
         }
     }
 }

@@ -1,6 +1,6 @@
 APP_NAME    := Hotch
 BUNDLE_ID   := com.hojaejung.hotch
-VERSION     := 2.7.2
+VERSION     := 2.7.3
 AUTHOR      := Hojae Jung
 EMAIL       := hello@hotherside.com
 BUILD_DIR   := build

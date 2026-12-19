@@ -154,7 +154,7 @@ enum TourFilm {
             var crop = region
             if placements {
                 pointer.placement = side
-                prefs.enlargeOnHover = true
+                prefs.dialMagnification = RailDialHover.standardLevel
                 prefs.railFinish = side == .right ? .black : side == .left ? .white : .liquidGlass
                 pointer.point = CGPoint(x: -10_000, y: -10_000)
                 prefs.railReadouts = side == .right ? [.claude, .codex, .memory, .cpu] : side == .left
@@ -234,18 +234,18 @@ enum TourFilm {
             script = [
                 (0.2, .still(name + "-rest")),
                 (0.55, .glide(to: { dial(0) }, over: 0.55)),
-                (1.52, .still(name + "-first")),
-                (1.67, .glide(to: { dial(1) }, over: 0.38)),
-                (2.26, .still(name + "-second")),
-                (2.4, .glide(to: { dial(last) }, over: 0.65)),
-                (3.28, .still(name + "-last")),
-                (3.42, .glide(to: { CGPoint(x: card.frame.midX, y: card.frame.midY) }, over: 0.4)),
-                (3.95, .still(name + "-open")),
-                (4.2, .glide(to: { rest }, over: 0.45)),
-                (5.45, .alert),
-                (6.0, .still(name + "-alert")),
+                (1.31, .still(name + "-first")),
+                (1.40, .glide(to: { dial(1) }, over: 0.32)),
+                (1.94, .still(name + "-second")),
+                (2.04, .glide(to: { dial(last) }, over: 0.48)),
+                (2.78, .still(name + "-last")),
+                (3.65, .glide(to: { CGPoint(x: card.frame.midX, y: card.frame.midY) }, over: 0.4)),
+                (4.19, .still(name + "-open")),
+                (4.48, .glide(to: { rest }, over: 0.45)),
+                (5.67, .alert),
+                (6.21, .still(name + "-alert")),
             ]
-            length = 7.3
+            length = 7.5
         } else {
             script = [
                 (0.6, .glide(to: { face }, over: 0.6)),

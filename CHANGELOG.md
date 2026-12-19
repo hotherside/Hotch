@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.3
+
+- **Read the dials before the card opens.** Pause on one dial for 0.8 seconds to open the card. Moving to a different dial restarts the wait. A click opens and pins the card immediately.
+- **Adjust Magnification and Card delay** in Settings → Where Hotch lives. Choose how much each dial grows on the Detailed tab or beside the Dock. Set the delay from 0.2 to 1.5 seconds, or choose Click only to browse indefinitely.
+- **Your magnification preference carries over.** The tab stays fixed against the bezel. Reduce Motion keeps the dials still.
+
 ## 2.7.2
 
 - **Magnify individual dials.** Move the pointer along the Detailed tab or the bar beside the Dock. Each reading grows as you approach it and settles back when you move into the card.

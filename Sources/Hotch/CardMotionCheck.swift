@@ -314,13 +314,33 @@ enum CardMotionCheck {
         let prefs = HotchPrefs.shared
         check("side tab defaults to Detailed", prefs.railStyle == .detailed)
         check("upgrades keep Liquid Glass", prefs.railFinish == .liquidGlass)
+        check("dials default to Off with a 0.8 second pause",
+              prefs.dialMagnification == 0 && prefs.cardHoverDelay == 0.8)
         if let defaults = HotchPrefs.defaultsOverride {
+            defaults.set(true, forKey: "enlargeOnHover")
+            let migrated = HotchPrefs(defaults: defaults)
+            check("an enabled 2.7.2 lens keeps its original strength",
+                  migrated.dialMagnification == RailDialHover.standardLevel)
+            migrated.dialMagnification = 0
+            migrated.cardDelay = HotchPrefs.cardDelaySteps.upperBound
+            let saved = HotchPrefs(defaults: defaults)
+            check("Off overrides the previous toggle and Click only survives a restart",
+                  saved.dialMagnification == 0 && saved.cardHoverDelay == nil)
+            defaults.set(99, forKey: "cardDelay")
+            defaults.set(-1, forKey: "dialMagnification")
+            defaults.set(false, forKey: "enlargeOnHover")
+            let fallback = HotchPrefs(defaults: defaults)
+            check("invalid slider values fall back to safe defaults",
+                  fallback.dialMagnification == 0 && fallback.cardHoverDelay == 0.8)
+            for key in ["cardDelay", "dialMagnification", "enlargeOnHover"] { defaults.removeObject(forKey: key) }
+
             defaults.set("unknown", forKey: "railFinish")
             check("unknown finish falls back to glass", HotchPrefs(defaults: defaults).railFinish == .liquidGlass)
             defaults.removeObject(forKey: "railFinish")
             defaults.set("compact", forKey: "railStyle")
             check("previous Compact settings open as Detailed", HotchPrefs(defaults: defaults).railStyle == .detailed)
         }
+        prefs.cardDelay = HotchPrefs.cardDelaySteps.lowerBound
         for style in HotchPrefs.RailStyle.allCases {
             prefs.railStyle = style
             _ = spin(card, for: 0.15)
@@ -477,8 +497,8 @@ enum CardMotionCheck {
             wait(0.65)
             check("\(side): leaving restores the same footprint", !open && rail.panel.frame == initial)
         }
-        check("dial magnification is opt-in", !prefs.enlargeOnHover)
-        prefs.enlargeOnHover = true
+        prefs.cardDelay = HotchPrefs.defaultCardDelay
+        prefs.dialMagnification = RailDialHover.levels.upperBound
         prefs.railFinish = .black
         prefs.railFocusClock = false
         prefs.railReadouts = [.claude, .codex, .memory, .cpu]
@@ -509,11 +529,28 @@ enum CardMotionCheck {
                     if !bottom { stayedAttached = stayedAttached && opaqueSeam(rail) }
                 } while Date() < deadline
             }
+            if side == .right {
+                prefs.previewingMagnification = true
+                observe(0.9)
+                check("slider previews a dial without opening the card", !open && !rail.state.hovering &&
+                      (rail.state.dialPosition != nil) == !HMotion.reduceMotion)
+                prefs.previewingMagnification = false
+                observe(0.2)
+                check("releasing the slider clears the preview", rail.state.dialPosition == nil)
+            }
             script.point = dial(0)
             observe(0.12)
             check("\(side): first dial responds before the card opens",
                   !open && rail.state.dialPosition == (HMotion.reduceMotion ? nil : 0))
-            observe(0.5)
+            observe(0.35)
+            check("\(side): the default pause leaves the first dial readable", !open)
+            script.point = dial(1)
+            observe(0.46)
+            check("\(side): switching dials restarts the card delay",
+                  !open && rail.state.dialPosition == (HMotion.reduceMotion ? nil : 1))
+            // A little motion within this dial must not restart the delay.
+            if bottom { script.point.x += 2 } else { script.point.y += 2 }
+            observe(0.61)
             let placed = card.frame
             let gap = bottom ? placed.minY - base.maxY
                 : side == .right ? base.minX - placed.maxX : placed.minX - base.maxX
@@ -538,6 +575,19 @@ enum CardMotionCheck {
             check("\(side): rapid reversal and exit keep the tab attached throughout",
                   stayedAttached && !open && rail.state.dialPosition == nil)
         }
+        prefs.cardDelay = HotchPrefs.cardDelaySteps.upperBound
+        let bar = rail.panel.frame
+        script.point = CGPoint(x: bar.minX + RailGeometry.center(0, bottom: true), y: bar.midY)
+        wait(1.65)
+        check("Click only allows extended browsing", !open && rail.state.hovering &&
+              rail.state.dialPosition == (HMotion.reduceMotion ? nil : 0))
+        rail.tapped()
+        wait(0.06)
+        check("Click only opens and pins immediately on tap", open && card.pinned)
+        rail.tapped()
+        script.point = away
+        wait(0.4)
+
         prefs.edgeSide = .right
         prefs.railStyle = .minimal
         rail.refreshPlacement()
@@ -550,7 +600,8 @@ enum CardMotionCheck {
         script.point = away
         wait(0.55)
         prefs.railStyle = .detailed
-        prefs.enlargeOnHover = false
+        prefs.dialMagnification = 0
+        prefs.cardDelay = HotchPrefs.defaultCardDelay
         rail.stop()
         wait(0.3)
     }

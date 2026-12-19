@@ -49,19 +49,13 @@ struct HotchMoreSettings: View {
                     .pickerStyle(.segmented)
                     .font(.system(size: 12))
                     .padding(.top, 8)
-                    switch prefs.railStyle {
-                    case .minimal: note("Hover over the handle to open the card. Click to keep it open.")
-                    case .detailed:
-                        note("See all readings. Hover to open the card and click to keep it open.")
-                    }
-                } else {
-                    note("Hover to open the card and click to keep it open.")
                 }
                 if prefs.edgeSide == .bottom || prefs.railStyle == .detailed {
-                    Toggle("Magnify dials on hover", isOn: $prefs.enlargeOnHover)
-                        .font(.system(size: 12))
-                        .padding(.top, 8)
-                        .help("The dial under the pointer grows while the tab stays put. Reduce Motion keeps the dials still.")
+                    RailHoverControls(prefs: prefs)
+                        .padding(.top, 12)
+                    note(prefs.cardHoverDelay == nil
+                        ? "Hover to browse the dials. Click to open and pin the card."
+                        : "Pause on a dial to open the card. Moving to another dial restarts the delay. Click to pin.")
                     Text("Show on the tab")
                         .font(.system(size: 12))
                         .padding(.top, 10)
@@ -79,6 +73,8 @@ struct HotchMoreSettings: View {
                         .font(.system(size: 12))
                         .toggleStyle(.checkbox)
                         .padding(.top, 6)
+                } else {
+                    note("Hover over the handle to open the card. Click to keep it open.")
                 }
             }
             Toggle("Open the card with ⌥⌘H", isOn: $prefs.shortcutEnabled)
@@ -197,6 +193,67 @@ struct HotchMoreSettings: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 6)
+    }
+}
+
+private struct RailHoverControls: View {
+    @ObservedObject var prefs: HotchPrefs
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var magnification: String {
+        let growth = RailDialHover.growth(level: prefs.dialMagnification, bottom: prefs.edgeSide == .bottom)
+        return growth == 0 ? "Off" : String(format: "%.2f×", 1 + growth)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 24) {
+                control("Magnification", value: $prefs.dialMagnification, range: RailDialHover.levels,
+                        reading: magnification, low: "Off", high: "Large",
+                        onEditingChanged: { prefs.previewingMagnification = $0 })
+                    .onDisappear { prefs.previewingMagnification = false }
+                    .disabled(reduceMotion)
+                    .help("Adjust how much each dial grows as you move across the tab.")
+                control("Card delay", value: $prefs.cardDelay, range: HotchPrefs.cardDelaySteps,
+                        reading: prefs.cardHoverDelay.map { String(format: "%.1f s", $0) } ?? "Click only",
+                        low: "0.2 s", high: "Click only")
+                    .help("Choose how long to pause on a dial before the card opens, or open it only on click.")
+            }
+            if reduceMotion {
+                Text("Reduce Motion is on. Magnification is paused.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func control(_ title: String, value: Binding<Int>, range: ClosedRange<Int>,
+                         reading: String, low: String, high: String,
+                         onEditingChanged: @escaping (Bool) -> Void = { _ in }) -> some View {
+        let selection = Binding<Double>(get: { Double(value.wrappedValue) },
+                                        set: { value.wrappedValue = Int($0.rounded()) })
+        return VStack(spacing: 3) {
+            HStack {
+                Text(title).fontWeight(.medium)
+                Spacer(minLength: 4)
+                Text(reading).monospacedDigit().foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12))
+            Slider(value: selection, in: Double(range.lowerBound)...Double(range.upperBound), step: 1,
+                   onEditingChanged: onEditingChanged)
+                .labelsHidden()
+                .accessibilityLabel(title)
+                .accessibilityValue(reading)
+            HStack {
+                Text(low)
+                Spacer()
+                Text(high)
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
