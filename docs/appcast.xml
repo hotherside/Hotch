@@ -3,18 +3,18 @@
     <channel>
         <title>Hotch</title>
         <item>
-            <title>2.7.7</title>
-            <pubDate>Sun, 20 Dec 2026 09:38:58 +1100</pubDate>
+            <title>2.7.8</title>
+            <pubDate>Sun, 20 Dec 2026 12:31:16 +1100</pubDate>
             <link>https://github.com/hotherside/Hotch/releases/latest</link>
-            <sparkle:version>2.7.7</sparkle:version>
-            <sparkle:shortVersionString>2.7.7</sparkle:shortVersionString>
+            <sparkle:version>2.7.8</sparkle:version>
+            <sparkle:shortVersionString>2.7.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **Steadier dragging.** Move the tab along either edge or beside the Dock without the jump on pickup or release. A quick drag uses the position where you let go. The dials wait for you to move again before magnifying.
-- **Less work at rest.** The tab responds to pointer movement and reuses its display geometry. Hotch waits until you need a card or alert to create its window.
-- **Smaller reads for Codex usage.** Hotch looks for the newest reading in small blocks, stopping when it finds one.
+            <description sparkle:format="markdown"><![CDATA[- **Quieter background checks.** When the card is closed and Codex is quiet, Hotch checks the thread list less often. Opening the card or new session activity brings back the usual refresh rate.
+- **Less work when you open the card.** Home keeps CPU, memory and temperature readings live. Hotch waits until you visit the Mac tab to load detailed charts and check disk capacity.
+- **Fewer repeat reads.** Hotch reuses session details from unchanged Claude and Codex files. Timers and approval reminders keep updating.
 
 ]]></description>
-            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.7.7/Hotch-2.7.7-update.zip" length="6929392" type="application/octet-stream" sparkle:edSignature="flyWaaP1SmsivIdaDoxs337hlDEmiV6nDoKyksCm4NR1LYCjIzMes6U4lKZqWCrCmtZx/vQyDnuFEnkTuZ5OCQ=="/>
+            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.7.8/Hotch-2.7.8-update.zip" length="7012373" type="application/octet-stream" sparkle:edSignature="xXimHlj2QCqj1HTKDehtRBuxylTrX3BQVGZ60qeHKy0n8kYvfBTNtTYMyRJbKG1pQSFAgZNKcWBKpe/k7wPFCQ=="/>
         </item>
     </channel>
 </rss>
