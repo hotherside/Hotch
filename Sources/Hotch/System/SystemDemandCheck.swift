@@ -19,6 +19,19 @@ enum SystemDemandCheck {
         check("idle never requests process enumeration", !idle.processRanking)
         let menu = resolve([.menuBar])
         check("menu bar keeps its lightweight sampling", menu.level == 1 && !menu.processRanking)
+        let home = SystemDemand.compact(page: .home, backpack: false)
+        let glance = resolve([.menuBar, home])
+        check("compact Home keeps thermals without full panel work",
+              glance.level == 1 && glance.readsSensors && !glance.processRanking)
+        check("Home respects the advanced sensor switch", !resolve([home], advanced: false).readsSensors)
+        check("Home and rail order does not change sensor demand", resolve([home, .menuBar]) == glance)
+        check("closing Home leaves no sensor demand on the rail", !menu.readsSensors)
+        check("AI, Desk and Backpack skip unused Mac readings",
+              SystemDemand.compact(page: .ai, backpack: false) == .idle &&
+              SystemDemand.compact(page: .desk, backpack: false) == .idle &&
+              SystemDemand.compact(page: .mac, backpack: true) == .idle)
+        check("switching to Mac restores full readings even with Home open",
+              resolve([home, .compact(page: .mac, backpack: false)]).level == 2)
         let panel = resolve([.menuBar, .panel])
         check("ordinary cards retain live panel readings and histories", panel.level == 2)
         check("ordinary cards do not enumerate processes", !panel.processRanking)

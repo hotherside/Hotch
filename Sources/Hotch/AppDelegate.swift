@@ -250,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 let watching = self.anchors.isShown
                     || self.statusItemController.popoverWindow != nil
-                self.sessionStore.scanIfStale(watching ? 3 : 15)
+                self.sessionStore.scanIfStale(watching ? 3 : 15, visible: watching)
                 // A timer that reached its end logs itself even with nothing
                 // open to draw it.
                 self.focusStore.tick()

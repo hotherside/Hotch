@@ -38,6 +38,7 @@ enum LineReader {
     /// lines. A record can span several blocks. Keep only its fragments
     /// until the previous newline, then stop as soon as a reading is found.
     static func newest<T>(atPath path: String, maxBytes: Int = 8 * 1024 * 1024,
+                          while shouldContinue: () -> Bool = { true },
                           matching: (Data) -> T?) -> T? {
         guard maxBytes > 0, let file = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? file.close() }
@@ -60,6 +61,7 @@ enum LineReader {
             guard var block = try? file.read(upToCount: count), block.count == count else { return nil }
             while let newline = block.lastIndex(of: 0x0A) {
                 if let result = consume(Data(block[(newline + 1)...])) { return result }
+                if !shouldContinue() { return nil }
                 block = block[..<newline]
             }
             if !block.isEmpty { suffix.append(block) }
