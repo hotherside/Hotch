@@ -90,7 +90,10 @@ struct CompactCard: View {
         .padding(.top, 8)
         .padding(.bottom, 4)
         .frame(width: CardMetrics.width, alignment: .topLeading)
-        .onAppear { system.setDemand(.panel, for: demandClient) }
+        .onChange(of: SystemDemand.compact(page: pages.page, backpack: pages.backpackCard),
+                  initial: true) { _, demand in
+            system.setDemand(demand, for: demandClient)
+        }
         .onDisappear { system.setDemand(.idle, for: demandClient) }
     }
 

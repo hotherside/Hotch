@@ -21,6 +21,8 @@ enum SystemDetailKind: String, Sendable, CaseIterable {
 enum SystemDemand: Sendable, Hashable {
     case idle
     case menuBar
+    /// Compact Home shows the live totals and sensor temperatures, without charts.
+    case home
     case panel
     /// A visible process list, such as the Mac overview’s Busiest row.
     case processes
@@ -30,9 +32,18 @@ enum SystemDemand: Sendable, Hashable {
     var rank: Int {
         switch self {
         case .idle: return 0
-        case .menuBar: return 1
+        case .menuBar, .home: return 1
         case .panel, .processes: return 2
         case .detail: return 3
+        }
+    }
+
+    static func compact(page: PanelPage, backpack: Bool) -> Self {
+        guard !backpack else { return .idle }
+        switch page {
+        case .home: return .home
+        case .mac: return .panel
+        case .ai, .desk: return .idle
         }
     }
 }

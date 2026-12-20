@@ -95,15 +95,12 @@ struct AgentStep: Sendable, Hashable {
 
 /// Publishes the current session list to both surfaces and the menu bar dot.
 ///
-/// Scanning is a handful of directory listings and file stats, so unlike usage
-/// there is no throttle and no cache file: the filesystem *is* the cache. The
-/// one remote part, Codex's `thread/list`, sits behind `CodexThreadCache`,
-/// which a scan reads and refreshes in the background at most every 30 s. `scanIfStale` still coalesces, because three
-/// surfaces asking on their own timers should not mean three concurrent walks.
+/// Coalesce requests from all surfaces. A scan checks file metadata and
+/// recomputes time-dependent activity even when the parsed data is unchanged.
 @MainActor
 final class SessionStore: ObservableObject {
     @Published var sessions: [AgentSession] = []
-    @Published var lastScan: Date?
+    var lastScan: Date?
 
     private var scanning = false
     private var lastScanStarted: Date?
@@ -138,7 +135,7 @@ final class SessionStore: ObservableObject {
     /// The surfaces ask on their own cadences — fast while a panel is open,
     /// slow in the background for the menu bar dot — and this is where those
     /// requests collapse into one walk at a time.
-    func scanIfStale(_ maxAge: TimeInterval, now: Date = Date()) {
+    func scanIfStale(_ maxAge: TimeInterval, visible: Bool = false, now: Date = Date()) {
         if scanning { return }
         if let started = lastScanStarted, now.timeIntervalSince(started) < maxAge { return }
         scanning = true
@@ -147,11 +144,11 @@ final class SessionStore: ObservableObject {
         // on a child process (Codex's thread list), and a blocked read there
         // would hold a pool thread for the whole watchdog interval.
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let found = SessionScanner.scan(now: now)
+            let found = autoreleasepool { SessionScanner.scan(now: now, visible: visible) }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.sessions = found
+                    if self.sessions != found { self.sessions = found }
                     self.lastScan = Date()
                     self.scanning = false
                 }
@@ -201,11 +198,11 @@ enum SessionScanner {
     /// Codex thread cache is read but never refreshed (`--diag`).
     static func scan(now: Date = Date(),
                      limit: Int = maxSessions,
-                     refreshCodexThreads: Bool = true) -> [AgentSession] {
+                     refreshCodexThreads: Bool = true, visible: Bool = true) -> [AgentSession] {
         var sessions = claudeSessions(now: now)
         sessions += codexSessions(now: now,
                                   excludingIDs: Set(sessions.map(\.id)),
-                                  refreshThreads: refreshCodexThreads)
+                                  refreshThreads: refreshCodexThreads, visible: visible)
 
         // Needs-input first, then working, then waiting, then the recently
         // finished — and newest first within each. The list is capped, so the
@@ -220,6 +217,16 @@ enum SessionScanner {
     // MARK: Claude
 
     private static var claudeRoot: URL { FS.home.appendingPathComponent(".claude") }
+
+    private struct ClaudeTail: Sendable {
+        let title: String?
+        let context: (tokens: Int, limit: Int, model: String?)?
+        let step: AgentStep?
+        let turn: ClaudeTurn
+    }
+
+    private static let liveTails = TranscriptCache<ClaudeTail>(capacity: 12)
+    private static let finishedRows = TranscriptCache<AgentSession>(capacity: maxSessions)
 
     private static func claudeSessions(now: Date) -> [AgentSession] {
         let fm = FileManager.default
@@ -266,12 +273,19 @@ enum SessionScanner {
             // One tail read answers every question the row asks of the
             // transcript: its title, how full its window is, which model, and
             // (only when the registry is silent) what state it is in.
-            let tail = transcript.map { LineReader.tailLines(atPath: $0.path, maxBytes: 256 * 1024) }
-            let activity = registryStatus ?? transcript.map {
-                claudeActivity(transcript: $0, lines: tail ?? [], now: now)
+            let tail = transcript.flatMap { file in
+                liveTails.value(for: file) {
+                    let lines = LineReader.tailLines(atPath: file.path, maxBytes: 256 * 1024)
+                    return ClaudeTail(title: claudeTitle(lines: lines),
+                                      context: claudeContext(transcript: file, lines: lines),
+                                      step: claudeStep(lines: lines), turn: claudeTurn(lines: lines))
+                }
+            }
+            let activity = registryStatus ?? mtime.map {
+                (tail?.turn ?? .unknown).activity(age: now.timeIntervalSince($0))
             } ?? .working
-            let context = transcript.flatMap { claudeContext(transcript: $0, lines: tail ?? []) }
-            let step = activity == .waiting ? nil : claudeStep(lines: tail ?? [])
+            let context = tail?.context
+            let step = activity == .waiting ? nil : tail?.step
 
             // A name the person gave (or Claude Code chose with them) is the
             // name. A derived one ("hotch-01") is the folder, so the
@@ -280,7 +294,7 @@ enum SessionScanner {
             if let registryName, nameSource != "derived" {
                 name = registryName
             } else {
-                name = claudeTitle(lines: tail ?? []) ?? registryName ?? String(sessionID.prefix(8))
+                name = tail?.title ?? registryName ?? String(sessionID.prefix(8))
             }
 
             live.append(AgentSession(
@@ -394,6 +408,20 @@ enum SessionScanner {
         return nil
     }
 
+    /// A cached tool call must still age into an approval without another write.
+    enum ClaudeTurn: Sendable {
+        case idle, tool, unknown, generating
+
+        func activity(age: TimeInterval) -> AgentSession.Activity {
+            switch self {
+            case .idle: return .waiting
+            case .tool: return age < pendingToolGrace ? .working : .needsInput
+            case .unknown: return age < activeWindow ? .working : .waiting
+            case .generating: return age < midTurnLimit ? .working : .waiting
+            }
+        }
+    }
+
     /// Status from the tail of the transcript. The last event plus the file's
     /// age say more than either alone:
     ///
@@ -408,11 +436,7 @@ enum SessionScanner {
     ///
     /// Takes the tail rather than reading it, because the context gauge needs
     /// the same bytes and one file should not be read twice per scan.
-    private static func claudeActivity(transcript: URL,
-                                       lines: [Data],
-                                       now: Date) -> AgentSession.Activity {
-        let age = now.timeIntervalSince(FS.modificationDate(transcript))
-
+    static func claudeTurn(lines: [Data]) -> ClaudeTurn {
         var lastType: String?
         var stopReason: String?
         // Transcript lines can be enormous; the tail read is capped and the
@@ -444,20 +468,18 @@ enum SessionScanner {
         }
 
         switch lastType {
-        case "assistant" where stopReason == "end_turn":
-            return .waiting
         case "assistant" where stopReason == "tool_use" || stopReason == nil:
-            return age < pendingToolGrace ? .working : .needsInput
+            return .tool
         case "assistant":
-            return .waiting
+            return .idle
         case nil:
             // Nothing decoded (a giant line swallowed the whole tail); age is
             // all there is.
-            return age < activeWindow ? .working : .waiting
+            return .unknown
         default:
             // A user message or tool result is newest: the model owes the next
             // event, and it writes nothing while generating.
-            return age < midTurnLimit ? .working : .waiting
+            return .generating
         }
     }
 
@@ -671,9 +693,14 @@ enum SessionScanner {
     /// exception, taken only when the cheap one found nothing.
     private static func claudeContext(transcript: URL, lines: [Data]) -> (tokens: Int, limit: Int, model: String?)? {
         if let found = claudeContext(lines: lines) { return found }
-        let deeper = LineReader.tailLines(atPath: transcript.path, maxBytes: deepTailBytes)
-        guard deeper.count > lines.count else { return nil }
-        return claudeContext(lines: deeper)
+        let gate = Bytes.pattern("\"output_tokens\"")
+        var examined = 0
+        return LineReader.newest(atPath: transcript.path, maxBytes: deepTailBytes,
+                                 while: { examined < contextScanDepth }) { line in
+            guard Bytes.contains(line, gate) else { return nil }
+            examined += 1
+            return claudeContext(lines: [line])
+        }
     }
 
     /// Context occupancy from the newest assistant message in the tail.
@@ -797,87 +824,104 @@ enum SessionScanner {
             return []
         }
 
-        var out: [AgentSession] = []
+        var candidates: [(file: URL, time: Date)] = []
         for dir in dirs {
-            let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
             for file in files where file.pathExtension == "jsonl" {
                 let sessionID = file.deletingPathExtension().lastPathComponent
                 guard !liveIDs.contains(sessionID) else { continue }
                 let mtime = FS.modificationDate(file)
                 guard now.timeIntervalSince(mtime) < recentCutoff else { continue }
 
-                // Transcript lines carry the session's slug and real working
-                // directory. Walked backwards to the newest line that decodes —
-                // the very last line is often a tool result too large for the
-                // bounded tail read, and one undecodable line must not cost the
-                // row its name. The directory name is the flattened-cwd slug,
-                // so its last dash-token is the best guess left when nothing
-                // decodes at all.
-                var name: String?
-                var project = dir.lastPathComponent.split(separator: "-").last.map(String.init)
-                    ?? dir.lastPathComponent
-                let tail = LineReader.tailLines(atPath: file.path, maxBytes: 128 * 1024)
-                var foundCwd = false
-                for line in tail.reversed() {
-                    guard let dict = JSONWalk.object(line) as? [String: Any] else { continue }
-                    // Any line carrying the real working directory beats the
-                    // flattened folder name, slug or not ("UL Engineering",
-                    // not "Engineering").
-                    if !foundCwd, let cwd = dict["cwd"] as? String, !cwd.isEmpty {
-                        project = projectName(fromCwd: cwd)
-                        foundCwd = true
-                    }
-                    guard let slug = dict["slug"] as? String, !slug.isEmpty else { continue }
-                    name = slug
-                    break
-                }
-                // A finished session keeps its last reading: how full the window
-                // got is the interesting part of a session that has stopped.
-                let context = claudeContext(transcript: file, lines: tail)
-
-                out.append(AgentSession(
-                    id: sessionID,
-                    providerID: "claude",
-                    name: claudeTitle(lines: tail)
-                        ?? name
-                        ?? openingLine(of: file)
-                        ?? String(sessionID.prefix(8)),
-                    projectName: project,
-                    activity: .ended,
-                    lastEventAt: mtime,
-                    startedAt: nil,
-                    contextTokens: context?.tokens,
-                    contextLimit: context?.limit,
-                    model: ClaudeModelCatalog.displayName(for: context?.model)
-                ))
+                candidates.append((file, mtime))
             }
         }
-        // Only the freshest few can ever be shown; trimming here keeps the
-        // merge in `scan` from sorting a day's worth of dead transcripts.
-        return Array(out.sorted { $0.lastEventAt > $1.lastEventAt }.prefix(maxSessions))
+
+        // Only these rows can survive the merge. Check dates before reading
+        // any titles or context, even on a cold start with many projects.
+        return candidates.sorted { $0.time > $1.time }.prefix(maxSessions).compactMap { file, mtime in
+            finishedRows.value(for: file) {
+                finishedClaudeRow(file: file, mtime: mtime)
+            }
+        }
+    }
+
+    private static func finishedClaudeRow(file: URL, mtime: Date) -> AgentSession {
+        let dir = file.deletingLastPathComponent()
+        let sessionID = file.deletingPathExtension().lastPathComponent
+        // Transcript lines carry the session's slug and real working
+        // directory. Walked backwards to the newest line that decodes —
+        // the very last line is often a tool result too large for the
+        // bounded tail read, and one undecodable line must not cost the
+        // row its name. The directory name is the flattened-cwd slug,
+        // so its last dash-token is the best guess left when nothing
+        // decodes at all.
+        var name: String?
+        var project = dir.lastPathComponent.split(separator: "-").last.map(String.init)
+            ?? dir.lastPathComponent
+        let tail = LineReader.tailLines(atPath: file.path, maxBytes: 128 * 1024)
+        var foundCwd = false
+        for line in tail.reversed() {
+            guard let dict = JSONWalk.object(line) as? [String: Any] else { continue }
+            // Any line carrying the real working directory beats the
+            // flattened folder name, slug or not ("UL Engineering",
+            // not "Engineering").
+            if !foundCwd, let cwd = dict["cwd"] as? String, !cwd.isEmpty {
+                project = projectName(fromCwd: cwd)
+                foundCwd = true
+            }
+            guard let slug = dict["slug"] as? String, !slug.isEmpty else { continue }
+            name = slug
+            break
+        }
+        // A finished session keeps its last reading: how full the window
+        // got is the interesting part of a session that has stopped.
+        let context = claudeContext(transcript: file, lines: tail)
+
+        return AgentSession(
+            id: sessionID,
+            providerID: "claude",
+            name: claudeTitle(lines: tail)
+                ?? name
+                ?? openingLine(of: file)
+                ?? String(sessionID.prefix(8)),
+            projectName: project,
+            activity: .ended,
+            lastEventAt: mtime,
+            startedAt: nil,
+            contextTokens: context?.tokens,
+            contextLimit: context?.limit,
+            model: ClaudeModelCatalog.displayName(for: context?.model)
+        )
     }
 
     // MARK: Codex
 
     private static var codexRoot: URL { FS.home.appendingPathComponent(".codex") }
 
-    /// Codex threads, from `thread/list` when the app-server has answered
-    /// within the last 30 seconds' cache, plus the rollout files for anything
-    /// it did not list.
+    /// Keep checking local activity at the usual frequency, including files
+    /// already represented by a server row. A write cancels the idle backoff.
     private static func codexSessions(now: Date,
                                       excludingIDs: Set<String>,
-                                      refreshThreads: Bool) -> [AgentSession] {
+                                      refreshThreads: Bool, visible: Bool) -> [AgentSession] {
         var seen = excludingIDs
         var out: [AgentSession] = []
 
-        let cached = CodexThreadCache.shared.current(now: now, refresh: refreshThreads)
-        if cached.fetchedAt != nil {
-            for session in codexThreadSessions(cached.threads, now: now) where !seen.contains(session.id) {
-                seen.insert(session.id)
-                out.append(session)
-            }
+        let cache = CodexThreadCache.shared
+        let threads = cache.snapshot
+        for session in codexThreadSessions(threads, now: now) where !seen.contains(session.id) {
+            seen.insert(session.id)
+            out.append(session)
+        }
+        var latest = FS.modificationDate(codexRoot.appendingPathComponent("session_index.jsonl"))
+        for path in threads.compactMap(\.path) {
+            latest = max(latest, FS.modificationDate(URL(fileURLWithPath: path)))
         }
         out += codexRolloutSessions(now: now, excludingIDs: seen)
+        if refreshThreads {
+            for session in out { latest = max(latest, session.lastEventAt) }
+            cache.refreshIfDue(now: now, visible: visible, latestChange: latest)
+        }
         return out
     }
 
@@ -981,7 +1025,9 @@ enum SessionScanner {
                     id: id,
                     providerID: "codex",
                     name: names[id] ?? "Codex session",
-                    projectName: compressed ? "" : codexProjectName(rollout: file),
+                    projectName: compressed ? "" : (codexProjects.value(for: file) {
+                        codexProjectName(rollout: file)
+                    } ?? ""),
                     activity: now.timeIntervalSince(mtime) < activeWindow ? .working : .ended,
                     lastEventAt: mtime,
                     startedAt: nil,
@@ -996,17 +1042,24 @@ enum SessionScanner {
     /// id → thread name, from the tail of the session index. The index is
     /// append-only, so the tail holds the newest entries and a bounded read is
     /// enough for anything recent.
+    private static let indexNames = TranscriptCache<[String: String]>(capacity: 1)
+
     private static func codexThreadNames() -> [String: String] {
         let index = codexRoot.appendingPathComponent("session_index.jsonl")
-        var names: [String: String] = [:]
-        for line in LineReader.tailLines(atPath: index.path, maxBytes: 128 * 1024) {
-            guard let dict = JSONWalk.object(line) as? [String: Any],
-                  let id = dict["id"] as? String,
-                  let name = dict["thread_name"] as? String, !name.isEmpty else { continue }
-            names[id] = name
-        }
-        return names
+        return indexNames.value(for: index) {
+            var names: [String: String] = [:]
+            for line in LineReader.tailLines(atPath: index.path, maxBytes: 128 * 1024) {
+                guard let dict = JSONWalk.object(line) as? [String: Any],
+                      let id = dict["id"] as? String,
+                      let name = dict["thread_name"] as? String, !name.isEmpty else { continue }
+                names[id] = name
+            }
+            return names.isEmpty ? nil : names
+        } ?? [:]
     }
+
+    private static let codexCounts = TranscriptCache<(tokens: Int, limit: Int)>(capacity: 32)
+    private static let codexProjects = TranscriptCache<String>(capacity: 32)
 
     /// Context occupancy from the newest `token_count` event in the rollout.
     ///
@@ -1019,30 +1072,30 @@ enum SessionScanner {
     ///
     /// The event carries rate limits too, which Hotch reads from the Codex
     /// provider instead — this is the one field that page cannot supply.
-    private static func codexContext(rollout: URL) -> (tokens: Int, limit: Int)? {
-        let gate = Bytes.pattern("token_count")
-        var examined = 0
+    static func codexContext(rollout: URL) -> (tokens: Int, limit: Int)? {
+        codexCounts.value(for: rollout) {
+            let gate = Bytes.pattern("token_count")
+            var examined = 0
+            return LineReader.newest(atPath: rollout.path, maxBytes: 256 * 1024,
+                                     while: { examined < contextScanDepth }) { line in
+                guard Bytes.contains(line, gate) else { return nil }
+                examined += 1
+                // Shape unverified against any spec, so the two figures are located
+                // by search rather than by a path expression, same as `cwd` below.
+                guard let root = JSONWalk.object(line),
+                      let info = JSONWalk.findDictionary(containing: "model_context_window", in: root),
+                      let limit = JSONWalk.int(info["model_context_window"]), limit > 0,
+                      let last = info["last_token_usage"] as? [String: Any],
+                      let total = JSONWalk.int(last["total_tokens"]) else { return nil }
 
-        for line in LineReader.tailLines(atPath: rollout.path, maxBytes: 256 * 1024).reversed() {
-            guard examined < contextScanDepth else { break }
-            guard Bytes.contains(line, gate) else { continue }
-            examined += 1
-
-            // Shape unverified against any spec, so the two figures are located
-            // by search rather than by a path expression, same as `cwd` below.
-            guard let root = JSONWalk.object(line),
-                  let info = JSONWalk.findDictionary(containing: "model_context_window", in: root),
-                  let limit = JSONWalk.int(info["model_context_window"]), limit > 0,
-                  let last = info["last_token_usage"] as? [String: Any],
-                  let total = JSONWalk.int(last["total_tokens"]) else { continue }
-
-            let reasoning = JSONWalk.int(last["reasoning_output_tokens"]) ?? 0
-            let tokens = max(0, total - reasoning)
-            guard tokens > 0 else { continue }
-            return (tokens, limit)
+                let reasoning = JSONWalk.int(last["reasoning_output_tokens"]) ?? 0
+                let tokens = max(0, total - reasoning)
+                guard tokens > 0 else { return nil }
+                return (tokens, limit)
+            }
         }
-        return nil
     }
+
 
     /// The rollout's first line is session metadata carrying the working
     /// directory. Shape unverified against any spec, hence the recursive search

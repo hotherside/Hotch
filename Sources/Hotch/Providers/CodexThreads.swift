@@ -1,7 +1,7 @@
 import Foundation
 
-/// The Codex thread list for the sessions page, fetched from `codex
-/// app-server` at most every 30 seconds and only when someone asks.
+/// The Codex thread list. Keep the normal cadence while visible or active.
+/// A quiet, hidden list only needs an occasional reconciliation.
 ///
 /// The sessions page rescans every few seconds while it is visible. A scan is
 /// directory listings and file stats; starting a Codex child process that often
@@ -14,6 +14,7 @@ final class CodexThreadCache: @unchecked Sendable {
     /// Floor between two `thread/list` reads, success or failure alike, so a
     /// broken CLI cannot turn the scan cadence into a spawn loop.
     static let refreshInterval: TimeInterval = 30
+    static let quietInterval: TimeInterval = 120
     static let limit = 10
 
     private let lock = NSLock()
@@ -22,16 +23,26 @@ final class CodexThreadCache: @unchecked Sendable {
     private var lastAttempt: Date?
     private var inFlight = false
 
-    /// The cached list, and whether it is real (at least one read has
-    /// succeeded). Schedules a background refresh when the last attempt is
-    /// older than the floor.
-    /// `refresh: false` reads the cache without ever starting anything, for
-    /// offline callers such as `--diag`.
-    func current(now: Date = Date(), refresh: Bool = true) -> (threads: [CodexThread], fetchedAt: Date?) {
+    var snapshot: [CodexThread] {
         lock.lock()
-        let snapshot = (threads, fetchedAt)
-        let due = refresh && !inFlight
-            && (lastAttempt.map { now.timeIntervalSince($0) >= Self.refreshInterval } ?? true)
+        defer { lock.unlock() }
+        return threads
+    }
+
+    static func interval(visible: Bool, threads: [CodexThread], fetchedAt: Date?,
+                         latestChange: Date) -> TimeInterval {
+        guard !visible, let fetchedAt, latestChange <= fetchedAt else { return refreshInterval }
+        for thread in threads {
+            if case .active = thread.status { return refreshInterval }
+        }
+        return quietInterval
+    }
+
+    func refreshIfDue(now: Date, visible: Bool, latestChange: Date) {
+        lock.lock()
+        let interval = Self.interval(visible: visible, threads: threads, fetchedAt: fetchedAt,
+                                     latestChange: latestChange)
+        let due = !inFlight && (lastAttempt.map { now.timeIntervalSince($0) >= interval } ?? true)
         if due {
             inFlight = true
             lastAttempt = now
@@ -43,12 +54,12 @@ final class CodexThreadCache: @unchecked Sendable {
                 _ = refreshNow()
             }
         }
-        return snapshot
     }
 
     /// One blocking read, for the background refresh and for `--diag-full`.
     @discardableResult
     func refreshNow() -> [CodexThread]? {
+        let started = Date()
         // Same readiness the usage row uses: no binary or no sign-in means
         // nothing to list, and no reason to start anything.
         let fetched = CodexProvider.readiness() == .ready
@@ -57,7 +68,8 @@ final class CodexThreadCache: @unchecked Sendable {
         lock.lock()
         if let fetched {
             threads = fetched
-            fetchedAt = Date()
+            // A write during the request still needs to wake the next scan.
+            fetchedAt = started
         }
         inFlight = false
         lastAttempt = Date()

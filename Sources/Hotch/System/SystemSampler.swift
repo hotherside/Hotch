@@ -83,6 +83,7 @@ struct SystemSamplerConfig: Equatable, Sendable {
     var processRanking = false
     /// SMC temperatures, fans, power rails and IOReport.
     var advanced = true
+    var readsSensors: Bool { advanced && (level >= 2 || demand == .home) }
 
     /// Resolve capabilities from all visible clients, not just the winning
     /// detail. A CPU list in one window still needs processes when another
@@ -95,7 +96,7 @@ struct SystemSamplerConfig: Equatable, Sendable {
             if demand.rank > config.demand.rank {
                 config.demand = demand
             } else if demand.rank == config.demand.rank {
-                if case .processes = demand, case .panel = config.demand {
+                if demand == .home || (demand == .processes && config.demand == .panel) {
                     config.demand = demand
                 } else if case .detail(let kind) = demand,
                           case .detail(let current) = config.demand,
@@ -141,11 +142,12 @@ struct SystemSamplerStats: Sendable {
 /// Tiers:
 /// - menuBar: CPU total, memory, network, power basics, thermal state (1 Hz);
 ///   per-core CPU and disk IO as 5 s averages (every 5th tick)
+/// - home:    menuBar plus temperatures for the compact card
 /// - panel:   + per-core CPU, disk IO, GPU, SMC temps/fans/power rails, battery
 ///   watts (1 Hz)
 /// - visible process lists: process CPU and memory ranking every 2 s
 /// - detail(.cpu): + IOReport cluster clocks (every 5 s)
-/// - slow tier: at start, on panel open if the last run is over 30 s old, then
+/// - slow tier: on full panel open if the last run is over 30 s old, then
 ///   every 60 s while panel: disk capacity, battery health and cycles, adapter
 ///   rating, Wi-Fi link, local IP, fan limits, disk driver list.
 final class SystemSampler: @unchecked Sendable {
@@ -218,8 +220,7 @@ final class SystemSampler: @unchecked Sendable {
             network.prime(now: now)
             disk.prime(now: now)
             lastDisk = nil
-            // First start runs the slow tier on the first tick; restarts reuse a
-            // recent run (panel only) the same way opening the panel does.
+            // Only views that show the additional readings run the slow tier.
             slowDueNs = (lastSlowNs == 0 || now &- lastSlowNs > 30 * SystemSampler.second) ? now : lastSlowNs + 60 * SystemSampler.second
             if new.processRanking { primeProcesses(now: now) }
             if wantsFrequency { primeFrequency(now: now) }
@@ -240,7 +241,7 @@ final class SystemSampler: @unchecked Sendable {
             processes.reset()
             processDueNs = .max
         }
-        if new.advanced && !old.advanced && new.level >= 2 { early = true }
+        if new.readsSensors && !old.readsSensors { early = true }
         if wantsFrequency && !hadFrequency {
             primeFrequency(now: now)
         } else if !wantsFrequency {
@@ -322,9 +323,9 @@ final class SystemSampler: @unchecked Sendable {
 
         // Lazily create the panel-only readers.
         if panel && !gpuTried { gpuTried = true; gpu = GPUReader() }
-        if panel && cfg.advanced && !sensorsTried { sensorsTried = true; sensors = SensorsReader() }
+        if cfg.readsSensors && !sensorsTried { sensorsTried = true; sensors = SensorsReader() }
 
-        if now >= slowDueNs && (panel || lastSlowNs == 0) {
+        if panel && now >= slowDueNs {
             disk.refreshCapacity()
             disk.refreshDrivers()
             power.refreshSlow()
@@ -332,7 +333,7 @@ final class SystemSampler: @unchecked Sendable {
             if cfg.advanced { sensors?.refreshFanLimits() }
             lastDisk = nil
             lastSlowNs = now
-            slowDueNs = panel ? now + 60 * second : .max
+            slowDueNs = now + 60 * second
         }
 
         // Per-core shares and disk IO every tick in the panel tier, every 5 s in
@@ -352,7 +353,7 @@ final class SystemSampler: @unchecked Sendable {
         if refreshWiFi { wifiDueNs = now + 5 * second }
         let networkReading = network.read(now: now, refreshWiFi: refreshWiFi)
 
-        let sensorValues: SensorsReader.Values? = (panel && cfg.advanced) ? sensors?.read(onAC: power.isOnAC(now: now)) : nil
+        let sensorValues = cfg.readsSensors ? sensors?.read(onAC: power.isOnAC(now: now)) : nil
         let powerReading = power.read(now: now, panel: panel, sensors: sensorValues)
 
         let thermal = ThermalReading(state: ProcessInfo.processInfo.thermalState,

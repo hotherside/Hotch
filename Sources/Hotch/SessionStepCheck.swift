@@ -35,8 +35,65 @@ enum SessionStepCheck {
             check("ignore an incomplete first fragment", LineReader.newest(atPath: file.path, maxBytes: 3) { $0 } == nil)
             let prior = LineReader.newest(atPath: file.path) { $0 == Data("next".utf8) ? $0 : nil }
             check("skip malformed or irrelevant final records", prior == Data("next".utf8))
+
+            let cache = TranscriptCache<Int>(capacity: 1)
+            var loads = 0
+            func read() -> Int? {
+                cache.value(for: file) {
+                    loads += 1
+                    return loads
+                }
+            }
+            check("unchanged files parse once", read() == 1 && read() == 1)
+            try Data("first\nnext\nmore".utf8).write(to: file, options: .atomic)
+            check("same-size replacement invalidates the cache", read() == 2)
+            try Data("short".utf8).write(to: file)
+            check("truncation invalidates the cache", read() == 3)
+            let other = file.appendingPathExtension("second")
+            defer { try? FileManager.default.removeItem(at: other) }
+            try Data("test".utf8).write(to: other)
+            _ = cache.value(for: other) { 0 }
+            check("bounded cache evicts older files", read() == 4)
+            let racing = TranscriptCache<Int>(capacity: 1)
+            _ = racing.value(for: file) {
+                try? Data("written during scan".utf8).write(to: file)
+                return 8
+            }
+            check("an overlapping write is retried", racing.value(for: file) { 9 } == 9)
+
+            func event(_ n: Int) -> String {
+                #"{"type":"token_count","info":{"model_context_window":1000,"last_token_usage":{"total_tokens":\#(n),"reasoning_output_tokens":7}}}"#
+            }
+            try Data((event(50) + "\n" + huge).utf8).write(to: file)
+            check("Codex scans past a multi-block tool response",
+                  SessionScanner.codexContext(rollout: file)?.tokens == 43)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(("\n" + event(75) + "\n{").utf8))
+            try handle.close()
+            check("append updates the reading despite a partial final record",
+                  SessionScanner.codexContext(rollout: file)?.tokens == 68)
+            let noise = String(repeating: "\ntoken_count", count: SessionScanner.contextScanDepth)
+            try Data((event(70) + noise).utf8).write(to: file)
+            check("Codex respects the candidate budget", SessionScanner.codexContext(rollout: file) == nil)
+            try FileManager.default.removeItem(at: file)
+            check("a deleted transcript never returns a cached value", read() == nil)
         } catch {
             check("synthetic log fixture", false)
+        }
+
+        let now = Date()
+        func interval(_ visible: Bool = false, _ threads: [CodexThread] = [],
+                      change: Date = .distantPast) -> TimeInterval {
+            CodexThreadCache.interval(visible: visible, threads: threads, fetchedAt: now, latestChange: change)
+        }
+        check("only quiet hidden lists back off", interval() == 120 && interval(true) == 30)
+        check("a local write restores the fast cadence", interval(change: now.addingTimeInterval(1)) == 30)
+        check("cold cache does not back off", CodexThreadCache.interval(
+            visible: false, threads: [], fetchedAt: nil, latestChange: .distantPast) == 30)
+        for flags in [[], ["waitingOnApproval"], ["waitingOnUserInput"]] {
+            let active = CodexThread(json: ["id": "test", "status": ["type": "active", "activeFlags": flags]])
+            check("active thread keeps normal cadence \(flags)", interval(false, [active].compactMap { $0 }) == 30)
         }
 
         func line(_ object: [String: Any]) -> Data {
@@ -60,6 +117,9 @@ enum SessionStepCheck {
             line(["type": "user", "isMeta": true, "message": ["content": [["type": "text", "text": "reminder"]]]])
         }
         let bash = call("a", "Bash", ["command": "swift build -c release", "description": "Build the app"])
+        let turn = SessionScanner.claudeTurn(lines: [bash])
+        check("a cached tool ages into a prompt without a file write",
+              turn.activity(age: 1) == .working && turn.activity(age: SessionScanner.pendingToolGrace) == .needsInput)
 
         let running = SessionScanner.claudeStep(lines: [prompt("go"), bash])
         check("an open Bash call names itself by its description", running?.label == "Build the app")
