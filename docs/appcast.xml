@@ -3,18 +3,18 @@
     <channel>
         <title>Hotch</title>
         <item>
-            <title>2.7.6</title>
-            <pubDate>Sat, 19 Dec 2026 23:20:09 +1100</pubDate>
+            <title>2.7.7</title>
+            <pubDate>Sun, 20 Dec 2026 09:38:58 +1100</pubDate>
             <link>https://github.com/hotherside/Hotch/releases/latest</link>
-            <sparkle:version>2.7.6</sparkle:version>
-            <sparkle:shortVersionString>2.7.6</sparkle:shortVersionString>
+            <sparkle:version>2.7.7</sparkle:version>
+            <sparkle:shortVersionString>2.7.7</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **A smoother sweep across the dials.** The dial under your pointer grows towards the desktop. The next two dials grow progressively less, all from the same baseline. The tab keeps its depth against the bezel or beside the Dock.
-- **See which dial you’re reading.** A small label follows the active dial. Hover as long as you like and click to open the full card.
-- **More control over scale.** In Settings → Where Hotch lives, Size sets the resting dials from 80% to 160%. Magnification now runs from Off to 3× and defaults to 2.5×. Your slider position carries over, so the previous maximum now gives you 3×. Reduce Motion keeps the dials still.
+            <description sparkle:format="markdown"><![CDATA[- **Steadier dragging.** Move the tab along either edge or beside the Dock without the jump on pickup or release. A quick drag uses the position where you let go. The dials wait for you to move again before magnifying.
+- **Less work at rest.** The tab responds to pointer movement and reuses its display geometry. Hotch waits until you need a card or alert to create its window.
+- **Smaller reads for Codex usage.** Hotch looks for the newest reading in small blocks, stopping when it finds one.
 
 ]]></description>
-            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.7.6/Hotch-2.7.6-update.zip" length="6852765" type="application/octet-stream" sparkle:edSignature="dzCXK2xJLDxVEbftEMm8n+U/2w/BEcJieXzZLnZNGW32UbZSdIH7/+4HliWUp5B+SO7LhRihXAMbxW+jcivMAg=="/>
+            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.7.7/Hotch-2.7.7-update.zip" length="6929392" type="application/octet-stream" sparkle:edSignature="flyWaaP1SmsivIdaDoxs337hlDEmiV6nDoKyksCm4NR1LYCjIzMes6U4lKZqWCrCmtZx/vQyDnuFEnkTuZ5OCQ=="/>
         </item>
     </channel>
 </rss>
