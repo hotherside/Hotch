@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.7.8
+
+- **Quieter background checks.** When the card is closed and Codex is quiet, Hotch checks the thread list less often. Opening the card or new session activity brings back the usual refresh rate.
+- **Less work when you open the card.** Home keeps CPU, memory and temperature readings live. Hotch waits until you visit the Mac tab to load detailed charts and check disk capacity.
+- **Fewer repeat reads.** Hotch reuses session details from unchanged Claude and Codex files. Timers and approval reminders keep updating.
+
 ## 2.7.7
 
 - **Steadier dragging.** Move the tab along either edge or beside the Dock without the jump on pickup or release. A quick drag uses the position where you let go. The dials wait for you to move again before magnifying.
