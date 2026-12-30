@@ -2,6 +2,14 @@
 
 Notable user-facing changes are recorded here.
 
+## 2.8.0
+
+- **See your Gemini limits.** Sign in to the Antigravity CLI with `agy login`, then turn on Gemini in Settings → Providers. Check your five-hour and weekly usage, reset times and recent history. This requires a Google account that reports plan limits through `agy usage`.
+- **Follow Antigravity sessions.** Open Gemini to see recent chats alongside your plan. Hotch estimates working and idle status from local activity.
+- **Keep more plans in view.** With three or more providers, the compact card gives each one a row. Choose Gemini under Show on the tab to add its dial to the screen edge or Dock.
+
+Thanks to Oliver Kriska (@oliver-kriska) for contributing Gemini usage and Antigravity sessions for macOS and Linux in [Hotch #10](https://github.com/hotherside/Hotch/pull/10).
+
 ## 2.7.8
 
 - **Quieter background checks.** When the card is closed and Codex is quiet, Hotch checks the thread list less often. Opening the card or new session activity brings back the usual refresh rate.

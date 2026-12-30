@@ -8,19 +8,19 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 **Try it:** [Download for macOS](https://github.com/hotherside/Hotch/releases/latest) · [Build from source](#build-from-source) · [Report a bug](https://github.com/hotherside/Hotch/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
+Reach **@hotherside** on [Instagram](https://www.instagram.com/hotherside/) or [Threads](https://www.threads.com/@hotherside), or email [hello@hotherside.com](mailto:hello@hotherside.com).
+
 > **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, Google, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
 
-## Gemini and Antigravity in the source build
+## New in 2.8.0 · Gemini and Antigravity
 
-Hotch can now show Gemini plan usage and Antigravity sessions on macOS and experimental Linux. This work builds on [Oliver Kriska’s contribution](https://github.com/hotherside/Hotch/pull/10). The published 2.7.8 download predates this feature.
+Hotch can now show Gemini plan usage and Antigravity sessions on macOS and experimental Linux. Thanks to Oliver Kriska ([@oliver-kriska](https://github.com/oliver-kriska)) for [contributing support for both platforms](https://github.com/hotherside/Hotch/pull/10).
 
 1. [Install Antigravity CLI](https://antigravity.google/docs/install/?tab=cli) and run `agy login` with your Google account. Check that `agy usage --json` reports your plan. [Google’s quota guide](https://antigravity.google/docs/cli/commands/usage/) explains which accounts show limits. Gemini API keys do not provide this reading.
 2. Turn on **Gemini** in **Settings → Providers**. On the Mac, choose **Gemini** under **Show on the tab** if you want its dial on the edge or beside the Dock.
 3. Open **Gemini** to see the five-hour and weekly limits, reset times and recent Antigravity sessions. An open chat with recent changes appears as working. After 90 seconds without changes it appears as idle. Hotch estimates this from activity and cannot tell whether a tool is waiting for approval.
 
-## New in 2.7.8
-
-Hotch checks for Codex threads less often when the card is closed and sessions are quiet. It reuses details from unchanged Claude and Codex files. The compact Home card keeps CPU, memory and thermals live while the Mac tab loads detailed charts and disk capacity when you open it.
+On the Mac, the compact card now gives each plan a row when you have three or more providers enabled. Click a row to see its usage and sessions.
 
 ## Reading the dials
 
@@ -92,13 +92,13 @@ Native view snapshots with demo data, one per tab, then the Update button and an
 
 ## Install
 
-Download `Hotch-2.7.8.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
+Download `Hotch-2.8.0.dmg` from the [latest release](https://github.com/hotherside/Hotch/releases/latest), open it and drag **Hotch** into **Applications**. Then open Hotch from your Applications folder. It runs on macOS 14 Sonoma or later, on Apple silicon and Intel Macs.
 
 Hotch is signed with a Developer ID and notarised by Apple, so it opens like any other app. A short welcome helps you choose where it lives, then points to it.
 
 From 2.4.0, Hotch updates itself. Once a day it checks for a new version and shows what changed, with Install, Remind Me Later and Skip This Version. While an update is waiting, the card's footer carries an Update button. To have updates download and install on their own instead, or to stop checking, use **Settings → App updates**; automatic installs wait until the card is closed and no Focus timer or Backpack session is running. Hotch 2.3.0 and earlier cannot update themselves: download the latest version once more and later ones arrive in the app.
 
-To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.7.8.dmg` with the SHA-256 shown next to the file on the release page.
+To check your download, compare `shasum -a 256 ~/Downloads/Hotch-2.8.0.dmg` with the SHA-256 shown next to the file on the release page.
 
 Prefer to build it yourself? See [Build from source](#build-from-source).
 
@@ -108,7 +108,7 @@ Prefer to build it yourself? See [Build from source](#build-from-source).
 
 Linux has a separate Rust backend and GNOME Shell frontend. It now includes Settings, top-bar/pill/orb/screen-edge placements, light/dark appearance, Focus, and optional in-memory clipboard history on GNOME 48–50. Other Linux desktops use a simpler tray with shared preferences through `hotch settings`. It supports Claude, Codex, and Gemini (via Antigravity CLI); macOS-specific integration and additional providers remain unavailable. See the [Linux installation guide and feature matrix](linux/README.md) for the supported combinations and current limitations.
 
-Hotch 2.7.8 changes the Mac app only. The experimental Linux packages and extension ZIP are available in [2.6.1](https://github.com/hotherside/Hotch/releases/tag/v2.6.1).
+Download the [experimental Linux packages and GNOME extension for 2.8.0](https://github.com/hotherside/Hotch/releases/tag/v2.8.0). The extension requires the matching Hotch binary.
 
 ### macOS
 
@@ -150,4 +150,4 @@ If Hotch is useful to you, consider starring the repository. Bug reports, docume
 
 ## Releases
 
-Downloads on the [Releases page](https://github.com/hotherside/Hotch/releases) are signed with the maintainer's Developer ID and notarised by Apple. See [RELEASING.md](RELEASING.md) for the release steps. Builds you make from source are not notarised, and Backpack mode only works in the signed download.
+Mac downloads on the [Releases page](https://github.com/hotherside/Hotch/releases) are signed with the maintainer's Developer ID and notarised by Apple. See [RELEASING.md](RELEASING.md) for the release steps. Builds you make from source are not notarised, and Backpack mode only works in the signed download.
