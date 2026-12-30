@@ -3,18 +3,20 @@
     <channel>
         <title>Hotch</title>
         <item>
-            <title>2.7.8</title>
-            <pubDate>Sun, 20 Dec 2026 12:31:16 +1100</pubDate>
+            <title>2.8.0</title>
+            <pubDate>Wed, 30 Dec 2026 17:43:19 +1100</pubDate>
             <link>https://github.com/hotherside/Hotch/releases/latest</link>
-            <sparkle:version>2.7.8</sparkle:version>
-            <sparkle:shortVersionString>2.7.8</sparkle:shortVersionString>
+            <sparkle:version>2.8.0</sparkle:version>
+            <sparkle:shortVersionString>2.8.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **Quieter background checks.** When the card is closed and Codex is quiet, Hotch checks the thread list less often. Opening the card or new session activity brings back the usual refresh rate.
-- **Less work when you open the card.** Home keeps CPU, memory and temperature readings live. Hotch waits until you visit the Mac tab to load detailed charts and check disk capacity.
-- **Fewer repeat reads.** Hotch reuses session details from unchanged Claude and Codex files. Timers and approval reminders keep updating.
+            <description sparkle:format="markdown"><![CDATA[- **See your Gemini limits.** Sign in to the Antigravity CLI with `agy login`, then turn on Gemini in Settings → Providers. Check your five-hour and weekly usage, reset times and recent history. This requires a Google account that reports plan limits through `agy usage`.
+- **Follow Antigravity sessions.** Open Gemini to see recent chats alongside your plan. Hotch estimates working and idle status from local activity.
+- **Keep more plans in view.** With three or more providers, the compact card gives each one a row. Choose Gemini under Show on the tab to add its dial to the screen edge or Dock.
+
+Thanks to Oliver Kriska (@oliver-kriska) for contributing Gemini usage and Antigravity sessions for macOS and Linux in [Hotch #10](https://github.com/hotherside/Hotch/pull/10).
 
 ]]></description>
-            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.7.8/Hotch-2.7.8-update.zip" length="7012373" type="application/octet-stream" sparkle:edSignature="xXimHlj2QCqj1HTKDehtRBuxylTrX3BQVGZ60qeHKy0n8kYvfBTNtTYMyRJbKG1pQSFAgZNKcWBKpe/k7wPFCQ=="/>
+            <enclosure url="https://github.com/hotherside/Hotch/releases/download/v2.8.0/Hotch-2.8.0-update.zip" length="7174884" type="application/octet-stream" sparkle:edSignature="+XJxbAmtPTqtMULQyFRzSsKDqJeZ5Vjyn+NghfLX03oKD7gBw1PFCqF522hvMa2Y0Q8OuCKnzHsXKr9SApIWBw=="/>
         </item>
     </channel>
 </rss>
