@@ -55,16 +55,23 @@ enum RailGeometryCheck {
 
         let claude = RailSlotPolicy.Target.provider("claude")
         let codex = RailSlotPolicy.Target.provider("codex")
+        let gemini = RailSlotPolicy.Target.provider("gemini")
         let chosen: [RailSlotPolicy.Target] = [claude, codex, .sessions, .memory]
         var policy = RailSlotPolicy()
         check("before any choice the tab shows Claude, Sessions and Memory",
               policy.targets == [claude, .sessions, .memory])
         policy.update(chosen: chosen, focusClock: true, focusActive: false, expanded: false)
         check("readouts follow Settings' choice and order", policy.targets == chosen)
+        policy.update(chosen: [claude, codex, gemini, .sessions, .memory], focusClock: true, focusActive: false, expanded: false)
+        check("Gemini sits beside Claude and Codex",
+              policy.targets == [claude, codex, gemini, .sessions, .memory])
         policy.update(chosen: [], focusClock: true, focusActive: false, expanded: false)
         check("choosing nothing still leaves Sessions", policy.targets == [.sessions])
-        policy.update(chosen: chosen + [.cpu, .provider("grok")], focusClock: true, focusActive: false, expanded: false)
-        check("the tab never grows past five readouts", policy.targets.count == RailGeometry.maxCount)
+        let all: [RailSlotPolicy.Target] = [claude, codex, gemini, .sessions, .memory, .cpu]
+        policy.update(chosen: all, focusClock: true, focusActive: false, expanded: false)
+        check("all six choices fit, including CPU when a third provider is enabled", policy.targets == all)
+        policy.update(chosen: all + [.provider("grok")], focusClock: true, focusActive: false, expanded: false)
+        check("the tab caps excess readouts", policy.targets == all)
         policy.update(chosen: chosen, focusClock: true, focusActive: false, expanded: false)
         policy.update(chosen: chosen, focusClock: true, focusActive: false, expanded: true)
         policy.update(chosen: chosen, focusClock: true, focusActive: true, expanded: true)

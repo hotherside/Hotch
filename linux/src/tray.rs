@@ -285,6 +285,7 @@ fn title(provider: &str) -> &str {
     match provider {
         "claude" => "Claude",
         "codex" => "Codex",
+        "gemini" => "Gemini",
         other => other,
     }
 }

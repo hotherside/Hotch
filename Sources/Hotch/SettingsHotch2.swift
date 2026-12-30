@@ -57,7 +57,8 @@ struct HotchMoreSettings: View {
                     Text("Show on the tab")
                         .font(.system(size: 12))
                         .padding(.top, 10)
-                    HStack(spacing: 14) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3),
+                              alignment: .leading, spacing: 6) {
                         ForEach(HotchPrefs.RailReadout.allCases) { readout in
                             Toggle(readout.label, isOn: railBinding(readout))
                                 .disabled(!canToggle(readout))
@@ -131,24 +132,28 @@ struct HotchMoreSettings: View {
     private func railBinding(_ readout: HotchPrefs.RailReadout) -> Binding<Bool> {
         Binding(get: { prefs.railReadouts.contains(readout) },
                 set: { on in
-                    if on { prefs.railReadouts.insert(readout) } else { prefs.railReadouts.remove(readout) }
+                    if on {
+                        prefs.railReadouts.insert(readout)
+                    } else {
+                        prefs.railReadouts.remove(readout)
+                    }
                 })
     }
 
-    /// A provider's readout needs the provider switched on, and the last
-    /// readout left on stays on, so the tab is never empty.
+    /// A provider’s readout requires an enabled provider. Keep the last
+    /// visible readout selected so the tab is never empty.
     private func canToggle(_ readout: HotchPrefs.RailReadout) -> Bool {
         if let id = readout.providerID, !settings.isEnabled(id) { return false }
         let shown = prefs.railReadouts.filter { $0.providerID.map(settings.isEnabled) ?? true }
-        return !(shown == [readout])
+        return shown != [readout]
     }
 
     private func railHelp(_ readout: HotchPrefs.RailReadout) -> String {
         if let id = readout.providerID, !settings.isEnabled(id) {
-            return "Switch \(readout.label) on under AI providers to show its usage here"
+            return "Switch \(readout.label) on under Providers to show its usage here"
         }
         switch readout {
-        case .claude, .codex: return "\(readout.label)'s tightest plan window"
+        case .claude, .codex, .gemini: return "\(readout.label)'s tightest plan window"
         case .sessions: return "Live agent sessions; amber while one needs you"
         case .memory: return settings.displayMode.memoryLabel + ", coloured by pressure"
         case .cpu: return settings.displayMode.cpuLabel

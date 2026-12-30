@@ -53,11 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store = UsageStore(providers: [
             ClaudeProvider(),
             CodexProvider(),
+            GeminiProvider(),
             GrokProvider(),
             KimiProvider(),
             DeepSeekProvider(),
         ], settings: settings)
         sessionStore = SessionStore()
+        sessionStore.antigravityEnabled = settings.isEnabled("gemini")
         // First scan before the first hover, so the sessions page never opens
         // onto a spinner for data that lives on the local disk.
         sessionStore.scanIfStale(0)
@@ -297,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] enabled in
                 guard let self else { return }
                 self.store.applyProviderFilter(enabledIDs: enabled)
+                self.sessionStore.antigravityEnabled = enabled.contains("gemini")
                 self.statusItemController.updateTitle()
             }
             .store(in: &cancellables)

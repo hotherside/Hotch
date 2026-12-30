@@ -15,8 +15,8 @@ hotch — AI plan usage, agent sessions and system load in the tray
 usage: hotch [command] [--json]
 
   (none)        run the tray icon (Linux)
-  usage         Claude and Codex plan usage
-  sessions      live Claude Code and Codex sessions
+  usage         Claude, Codex and Gemini plan usage
+  sessions      live Claude Code, Codex and Antigravity sessions
   system        CPU, memory, battery (Linux)
   all           everything above, plus a daily check for a newer Linux release
   settings      show preferences; settings set KEY VALUE changes one

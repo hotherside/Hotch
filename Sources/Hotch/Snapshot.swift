@@ -47,12 +47,14 @@ enum Snapshot {
         let store = UsageStore(providers: demo ? [
             ClaudeProvider(allowRemote: false),
             CodexProvider(allowRemote: false),
+            GeminiProvider(allowRemote: false),
             GrokProvider(),
             KimiProvider(),
             DeepSeekProvider(),
         ] : [
             ClaudeProvider(allowRemote: false),
             CodexProvider(allowRemote: false),
+            GeminiProvider(allowRemote: false),
         ])
 
         let sessionStore = SessionStore()
@@ -309,6 +311,7 @@ enum Snapshot {
         let store = UsageStore(providers: [
             ClaudeProvider(allowRemote: false),
             CodexProvider(allowRemote: false),
+            GeminiProvider(allowRemote: false),
             GrokProvider(),
             KimiProvider(),
             DeepSeekProvider(),
@@ -734,6 +737,9 @@ enum Snapshot {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let fixture = DemoScene()
         fixture.pages.page = page
+        if demoFixture == .gemini && page == .ai {
+            fixture.pages.inspectUsage("gemini", windowLabel: "5h")
+        }
         writeNative(desktopScene(fixture, phase: .expanded), size: desktopSize, path: path, dark: dark)
         print("overview written to \(path) (fixture: \(demoFixture.rawValue), page: \(page.title))")
         exit(0)
@@ -884,14 +890,14 @@ enum Snapshot {
     }
 
     private enum DemoFixture: String, CaseIterable {
-        case rich, empty, stale, disconnected, highpressure, needsinput
+        case rich, gemini, empty, stale, disconnected, highpressure, needsinput
     }
 
     private static var demoFixture: DemoFixture {
         let args = CommandLine.arguments
         guard let index = args.firstIndex(of: "--snapshot-fixture") else { return .rich }
         guard args.indices.contains(index + 1), let fixture = DemoFixture(rawValue: args[index + 1]) else {
-            FileHandle.standardError.write(Data("--snapshot-fixture must be rich, empty, stale, disconnected, highpressure or needsinput\n".utf8))
+            FileHandle.standardError.write(Data("--snapshot-fixture must be rich, gemini, empty, stale, disconnected, highpressure or needsinput\n".utf8))
             exit(2)
         }
         return fixture
@@ -904,6 +910,22 @@ enum Snapshot {
                                          system: SystemMonitor, now: Date = Date()) {
         switch demoFixture {
         case .rich: break
+        case .gemini:
+            store.usages.append(ProviderUsage(providerID: "gemini", displayName: "Gemini",
+                windows: [
+                    UsageWindow(label: "Session", usedPercent: 32, resetsAt: now.addingTimeInterval(9600),
+                                windowMinutes: 300),
+                    UsageWindow(label: "Week", usedPercent: 18, resetsAt: now.addingTimeInterval(4 * 86400),
+                                windowMinutes: 10080)
+                ], asOf: now, plan: "Google AI Pro"))
+            sessions.sessions = sessions.sessions.filter { $0.activity == .working }
+            let conversations = [
+                AntigravityCLI.Conversation(id: "demo-agy-1", title: "Add keyboard shortcuts",
+                                            modifiedAt: now.addingTimeInterval(-18), isActive: true),
+                AntigravityCLI.Conversation(id: "demo-agy-2", title: "Check the settings layout",
+                                            modifiedAt: now.addingTimeInterval(-660), isActive: true)
+            ]
+            sessions.sessions += SessionScanner.antigravitySessions(conversations, now: now)
         case .empty:
             store.usages = []
             store.lastRefresh = now
@@ -1218,7 +1240,12 @@ enum Snapshot {
     /// row with no reading at all, which is what a Codex thread looks like
     /// before it has reported a turn.
     /// The edge tab as someone with Claude and Codex both connected sees it.
-    static let demoReadouts: [RailSlotPolicy.Target] = [.provider("claude"), .provider("codex"), .sessions, .memory]
+    static var demoReadouts: [RailSlotPolicy.Target] {
+        if demoFixture == .gemini {
+            return [.provider("claude"), .provider("codex"), .provider("gemini"), .sessions, .memory, .cpu]
+        }
+        return [.provider("claude"), .provider("codex"), .sessions, .memory]
+    }
 
     static func demoSessions(now: Date = Date()) -> [AgentSession] {
         [
@@ -1434,6 +1461,10 @@ enum Snapshot {
                      samples: samples(start: 40.2, changes: [
                         0, 0, 0, 0.2, 0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, 0.2, 0.1, 0, 0
                      ]))
+        if demoFixture == .gemini {
+            history.seed(providerID: "gemini", windowLabel: "5h",
+                         samples: samples(start: 20, changes: [0, 1, 0, 2, 1, 0, 0, 0, 1, 2, 0, 0, 0, 1, 0, 1, 2, 1]))
+        }
         history.seed(providerID: "codex", windowLabel: "7d",
                      samples: samples(start: 56.2, changes: [
                         0, 0, 0.1, 0, 0, 0, 0.2, 0.5, 0.3, 0, 0, 0.2, 0.1, 0, 0, 0.1, 0.2, 0.1

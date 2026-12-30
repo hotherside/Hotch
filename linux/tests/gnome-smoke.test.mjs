@@ -304,6 +304,7 @@ test('four tabs reach every old section: home, AI with nested sessions, Computer
     indicator._show('settings');
     assert.equal(indicator._titleLabel.text, 'Settings');
     assert.ok(Object.values(indicator._tabButtons).every(button => !button.pseudo));
+    assert.ok(texts(indicator._page).includes('○ Gemini'));
 
     // Nothing waiting: no needs-you line.
     indicator._show('home');
@@ -371,5 +372,25 @@ test('Desk redraws only its clipboard rows for a copy, and keeps a typed task na
     indicator._show('home');
     indicator._show('desk');
     assert.equal(taskField(indicator._page).get_text(), '');
+    e.disable();
+});
+
+test('Gemini groups its usage and Antigravity sessions and disappears when disabled', () => {
+    const {extension: e} = shell();
+    e.enable();
+    e.updateSettings({providers: ['gemini']});
+    const fixture = () => ({
+        usage: [{provider: 'gemini', windows: [{label: 'Session', percent: 16}], extras: []}],
+        sessions: [{provider: 'gemini', activity: 'working', name: 'Check layout', lastEventAt: 999}],
+        system: {},
+    });
+    const indicator = e._indicator;
+    indicator._apply(fixture());
+    indicator._show('ai');
+    for (const text of ['Gemini', '16% used', 'Antigravity sessions', 'Check layout'])
+        assert.ok(texts(indicator._page).includes(text), text);
+    e.updateSettings({providers: []});
+    indicator._apply(fixture());
+    assert.ok(!texts(indicator._page).includes('Check layout'));
     e.disable();
 });

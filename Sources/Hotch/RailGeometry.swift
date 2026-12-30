@@ -11,7 +11,7 @@ enum RailGeometry {
     /// Written on the main thread when that choice changes, and only then,
     /// so the tab's size never moves with the data it shows.
     nonisolated(unsafe) static var count = 3
-    static let maxCount = 5
+    static let maxCount = 6
     static let handleSize = CGSize(width: 8, height: 64)
     // Leave the end values on solid ground when their neighbours spread.
     static let endInset: CGFloat = 26

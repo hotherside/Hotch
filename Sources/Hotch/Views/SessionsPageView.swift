@@ -50,7 +50,7 @@ enum SessionDisplay {
         return Fmt.ago(session.lastEventAt, now: now)
     }
 
-    static let emptyText = "no recent sessions \u{2014} Claude Code and Codex activity appears here"
+    static let emptyText = "no recent sessions \u{2014} Claude Code, Codex and Antigravity appear here"
 }
 
 // MARK: - Context gauge

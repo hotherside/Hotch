@@ -16,7 +16,7 @@ export function normalizeSettings(raw = {}) {
     if (['system', 'light', 'dark'].includes(raw.theme)) result.theme = raw.theme;
     if (['used', 'remaining'].includes(raw.displayMode)) result.displayMode = raw.displayMode;
     if ([30, 60, 120, 300].includes(raw.refreshSeconds)) result.refreshSeconds = raw.refreshSeconds;
-    if (Array.isArray(raw.providers) && raw.providers.every(p => ['claude', 'codex'].includes(p)))
+    if (Array.isArray(raw.providers) && raw.providers.every(p => ['claude', 'codex', 'gemini'].includes(p)))
         result.providers = [...new Set(raw.providers)];
     if (typeof raw.clipboardEnabled === 'boolean') result.clipboardEnabled = raw.clipboardEnabled;
     if (typeof raw.updateChecks === 'boolean') result.updateChecks = raw.updateChecks;

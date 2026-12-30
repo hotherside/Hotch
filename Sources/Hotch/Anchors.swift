@@ -589,7 +589,7 @@ final class RailController {
             case .sessions: return .sessions
             case .memory: return .memory
             case .cpu: return .cpu
-            case .claude, .codex: return nil
+            case .claude, .codex, .gemini: return nil
             }
         }
     }

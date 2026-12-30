@@ -10,7 +10,7 @@ import Foundation
 /// sessions come from the files Claude Code already writes, read-only. Codex
 /// threads come from `codex app-server thread/list`, cached and refreshed at
 /// most every 30 seconds (`CodexThreadCache`), with the rollout files as the
-/// fallback. Nothing here can raise a prompt.
+/// fallback. Antigravity supplies conversation metadata through `agy`.
 struct AgentSession: Sendable, Hashable, Identifiable {
     enum Activity: Int, Sendable, Comparable {
         /// The session is blocked on the person: a permission prompt, a
@@ -102,6 +102,18 @@ final class SessionStore: ObservableObject {
     @Published var sessions: [AgentSession] = []
     var lastScan: Date?
 
+    // The Gemini switch governs both quota and the external conversation list.
+    var antigravityEnabled = false {
+        didSet {
+            guard antigravityEnabled != oldValue else { return }
+            lastScanStarted = nil
+            AntigravitySessionCache.shared.setEnabled(antigravityEnabled)
+            if !antigravityEnabled {
+                sessions.removeAll { $0.providerID == "gemini" }
+            }
+        }
+    }
+
     private var scanning = false
     private var lastScanStarted: Date?
 
@@ -138,17 +150,22 @@ final class SessionStore: ObservableObject {
     func scanIfStale(_ maxAge: TimeInterval, visible: Bool = false, now: Date = Date()) {
         if scanning { return }
         if let started = lastScanStarted, now.timeIntervalSince(started) < maxAge { return }
+        let includeAntigravity = antigravityEnabled
         scanning = true
         lastScanStarted = now
         // A plain dispatch thread, not the cooperative pool: a scan can wait
         // on a child process (Codex's thread list), and a blocked read there
         // would hold a pool thread for the whole watchdog interval.
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let found = autoreleasepool { SessionScanner.scan(now: now, visible: visible) }
+            let found = autoreleasepool {
+                SessionScanner.scan(now: now, visible: visible, includeAntigravity: includeAntigravity)
+            }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if self.sessions != found { self.sessions = found }
+                    // A switch may have changed while the scan was off the main thread.
+                    let current = self.antigravityEnabled ? found : found.filter { $0.providerID != "gemini" }
+                    if self.sessions != current { self.sessions = current }
                     self.lastScan = Date()
                     self.scanning = false
                 }
@@ -194,15 +211,20 @@ enum SessionScanner {
     /// exceptional path is still bounded.
     static let deepTailBytes = 4 * 1024 * 1024
 
-    /// `refreshCodexThreads: false` keeps the scan to local files only: the
+    /// `refreshCLIs: false` keeps the scan to local files only: the
     /// Codex thread cache is read but never refreshed (`--diag`).
     static func scan(now: Date = Date(),
                      limit: Int = maxSessions,
-                     refreshCodexThreads: Bool = true, visible: Bool = true) -> [AgentSession] {
+                     refreshCLIs: Bool = true, visible: Bool = true,
+                     includeAntigravity: Bool = false) -> [AgentSession] {
         var sessions = claudeSessions(now: now)
         sessions += codexSessions(now: now,
                                   excludingIDs: Set(sessions.map(\.id)),
-                                  refreshThreads: refreshCodexThreads, visible: visible)
+                                  refreshThreads: refreshCLIs, visible: visible)
+        if includeAntigravity {
+            sessions += geminiSessions(now: now, excludingIDs: Set(sessions.map(\.id)),
+                                       refreshConversations: refreshCLIs, visible: visible)
+        }
 
         // Needs-input first, then working, then waiting, then the recently
         // finished — and newest first within each. The list is capped, so the
@@ -1037,6 +1059,73 @@ enum SessionScanner {
             }
         }
         return out
+    }
+
+    // MARK: Gemini (Antigravity CLI)
+
+    private static var antigravityConversationsRoot: URL {
+        FS.home.appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true)
+    }
+
+    private static func geminiSessions(now: Date,
+                                       excludingIDs: Set<String>,
+                                       refreshConversations: Bool, visible: Bool) -> [AgentSession] {
+        guard GeminiProvider.readiness() == .ready else {
+            AntigravitySessionCache.shared.clear()
+            return []
+        }
+        let cached = AntigravitySessionCache.shared.current(now: now, refresh: refreshConversations, visible: visible)
+        guard cached.fetchedAt != nil else { return [] }
+        return antigravitySessions(cached.conversations,
+                                   now: now,
+                                   excludingIDs: excludingIDs,
+                                   fileModifiedAt: antigravityConversationMtime(id:))
+    }
+
+    /// Stat-only mtime lookup on Antigravity's local conversation store so
+    /// active sessions get second-level freshness without reading any content.
+    private static func antigravityConversationMtime(id: String) -> Date? {
+        guard !id.isEmpty, !id.contains("/"), !id.contains("..") else { return nil }
+        let fm = FileManager.default
+        let db = antigravityConversationsRoot.appendingPathComponent("\(id).db")
+        let wal = antigravityConversationsRoot.appendingPathComponent("\(id).db-wal")
+        let dates = [db, wal].compactMap { url -> Date? in
+            guard fm.fileExists(atPath: url.path) else { return nil }
+            let mtime = FS.modificationDate(url)
+            return mtime > .distantPast ? mtime : nil
+        }
+        return dates.max()
+    }
+
+    static func antigravitySessions(_ conversations: [AntigravityCLI.Conversation],
+                                    now: Date,
+                                    excludingIDs: Set<String> = [],
+                                    fileModifiedAt: (String) -> Date? = { _ in nil }) -> [AgentSession] {
+        var seen = excludingIDs
+        return conversations.compactMap { conv -> AgentSession? in
+            guard seen.insert(conv.id).inserted else { return nil }
+            let lastEvent = [conv.modifiedAt, fileModifiedAt(conv.id)].compactMap { $0 }.max() ?? conv.modifiedAt
+            let age = now.timeIntervalSince(lastEvent)
+            let activity: AgentSession.Activity
+            if conv.isActive {
+                activity = age < activeWindow ? .working : .waiting
+            } else {
+                guard age < recentCutoff else { return nil }
+                activity = .ended
+            }
+            return AgentSession(
+                id: conv.id,
+                providerID: "gemini",
+                name: conv.title,
+                projectName: "",
+                activity: activity,
+                lastEventAt: lastEvent,
+                startedAt: nil,
+                contextTokens: nil,
+                contextLimit: nil,
+                surface: "Antigravity"
+            )
+        }
     }
 
     /// id → thread name, from the tail of the session index. The index is

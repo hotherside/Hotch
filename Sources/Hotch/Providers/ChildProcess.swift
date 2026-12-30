@@ -1,11 +1,9 @@
 import Foundation
 
-/// Plumbing shared by the two vendor CLIs Hotch talks to over stdio: Claude
-/// Code (`claude -p` in stream-json mode) and Codex (`codex app-server`).
+/// Plumbing shared by the Claude Code, Codex and Antigravity CLIs.
 ///
-/// Both are newline-delimited JSON on a pipe, both have to be found on absolute
-/// paths because an `LSUIElement` app inherits almost no PATH, and both must be
-/// killable by a watchdog so a hung child can never wedge a refresh.
+/// They use absolute paths because an `LSUIElement` app inherits almost no PATH.
+/// Each client has a watchdog so a hung child cannot wedge a refresh.
 enum ChildProcess {
     /// The environment a vendor CLI is started with.
     ///

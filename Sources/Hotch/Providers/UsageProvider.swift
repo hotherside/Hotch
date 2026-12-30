@@ -180,7 +180,15 @@ extension ProviderUsage: Identifiable {
 protocol UsageProvider: Sendable {
     var id: String { get }
     var displayName: String { get }
+    /// Maximum time `UsageStore` waits for a single refresh before keeping the
+    /// previous reading. CLI providers that boot a local server on demand can
+    /// ask for more headroom without slowing down faster siblings.
+    var fetchTimeout: TimeInterval { get }
     func fetch() async -> ProviderUsage?
+}
+
+extension UsageProvider {
+    var fetchTimeout: TimeInterval { 5 }
 }
 
 // MARK: - Sorting
@@ -256,6 +264,7 @@ final class UsageStore: ObservableObject {
     private let settings: AppSettings?
     private var autoRefreshTimer: Timer?
     private var inFlight: Task<Void, Never>?
+    private var filterChangedDuringRefresh = false
 
     init(providers: [any UsageProvider], settings: AppSettings? = nil) {
         self.providers = providers
@@ -280,7 +289,8 @@ final class UsageStore: ObservableObject {
             usages.first { $0.providerID == provider.id }
                 ?? ProviderUsage(providerID: provider.id, displayName: provider.displayName, windows: [])
         }
-        requestRefresh()
+        if isRefreshing { filterChangedDuringRefresh = true }
+        else { requestRefresh() }
     }
 
     deinit {
@@ -310,36 +320,28 @@ final class UsageStore: ObservableObject {
     func refresh() async {
         isRefreshing = true
         let providers = self.activeProviders
-        let fetched: [String: ProviderUsage] = await withTaskGroup(of: ProviderUsage?.self) { group in
+        await withTaskGroup(of: ProviderUsage?.self) { group in
             for provider in providers {
                 group.addTask {
-                    await UsageStore.fetch(provider, timeout: 5)
+                    await UsageStore.fetch(provider, timeout: provider.fetchTimeout)
                 }
             }
-            var map: [String: ProviderUsage] = [:]
+            // The ordered rows are seeded at initialization and on each filter
+            // change. Only update rows still present, leaving prior readings on
+            // timeout. A slow reply must never put a disabled provider back.
             for await result in group {
-                if let result { map[result.providerID] = result }
-            }
-            return map
-        }
-
-        let previous = Dictionary(uniqueKeysWithValues: usages.map { ($0.providerID, $0) })
-        usages = providers.map { provider in
-            if var usage = fetched[provider.id] {
+                guard var usage = result,
+                      let index = usages.firstIndex(where: { $0.providerID == usage.providerID }) else { continue }
                 usage.windows = WindowRank.sorted(usage.windows)
-                return usage
+                usages[index] = usage
             }
-            // A fetch that timed out or errored keeps whatever the row was
-            // already showing. Blanking it makes the panel flicker between real
-            // numbers and "no recent data" on any transient failure, and the
-            // row's own staleness caption already tells the truth about age.
-            if let last = previous[provider.id], !last.windows.isEmpty || last.balance != nil {
-                return last
-            }
-            return ProviderUsage(providerID: provider.id, displayName: provider.displayName, windows: [])
         }
         lastRefresh = Date()
         isRefreshing = false
+        if filterChangedDuringRefresh {
+            filterChangedDuringRefresh = false
+            requestRefresh()
+        }
 
         // Every fresh reading also lands in the history that feeds the forecast
         // page. Off the main actor: it is a file write, and the panel may be

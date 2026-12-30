@@ -36,6 +36,7 @@ struct PlanWindowRow: View {
     let now: Date
     let stale: Bool
     let selected: Bool
+    let compact: Bool
     let inspect: () -> Void
     @Environment(\.usageDisplayMode) private var mode
     private var window: UsageWindow { reading.window }
@@ -49,18 +50,55 @@ struct PlanWindowRow: View {
         return "Estimated at reset · \(Fmt.percent(landing * 100)) \(mode.unit)"
     }
 
+    private var helpText: String {
+        if compact, let forecast { return forecast }
+        return "Show \(window.displayName) usage history"
+    }
+
     var body: some View {
         if stale {
             label
         } else {
             Button(action: inspect) { label }
                 .buttonStyle(RowButtonStyle())
-                .help("Show \(window.displayName) usage history")
+                .help(helpText)
                 .accessibilityAddTraits(selected ? .isSelected : [])
         }
     }
 
+    @ViewBuilder
     private var label: some View {
+        if compact {
+            // Keep all limits selectable in the multi-provider overview.
+            // Detailed forecasts stay one click away, with warnings here too.
+            HStack(spacing: 7) {
+                Text(window.displayName)
+                    .font(.system(size: CT.body, weight: .medium)).foregroundStyle(HP.text)
+                    .layoutPriority(1)
+                if let reset = window.resetCaption(now: now) {
+                    Text(reset).font(.system(size: CT.caption)).foregroundStyle(HP.text3)
+                }
+                Spacer(minLength: 0)
+                if !stale, reading.alarming, let forecast {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 10)).foregroundStyle(HP.amber)
+                        .accessibilityLabel(forecast)
+                }
+                PlanMeter(window: window, color: color).frame(width: 56).opacity(stale ? 0.55 : 1)
+                Text(window.percent(mode).map { "\(Fmt.percent($0)) \(mode.unit)" } ?? "—")
+                    .monospacedDigit().font(.system(size: CT.body, weight: .semibold))
+                    .foregroundStyle(window.isCritical ? HP.amber : HP.text)
+                    .frame(width: 69, alignment: .trailing)
+            }
+            .lineLimit(1)
+            .frame(minHeight: 22)
+            .accessibilityElement(children: .combine)
+        } else {
+            detailedLabel
+        }
+    }
+
+    private var detailedLabel: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 if selected {

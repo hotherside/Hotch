@@ -256,7 +256,8 @@ final class LiveActivityWatcher {
                                              leading: shortName(s), trailing: AgentStatus.word(s),
                                              tint: .white, trailingTint: HP.amber, dot: true, hold: 6,
                                              key: "need-\(s.id)"), cooldown: 60)
-            } else if s.activity == .waiting && (before == .working || before == .needsInput) {
+            } else if s.providerID != "gemini", s.activity == .waiting && (before == .working || before == .needsInput) {
+                // Antigravity reports open chats. A gap in writes alone cannot confirm completion.
                 controller.post(LiveActivity(icon: .brand(s.providerID),
                                              leading: shortName(s), trailing: "finished",
                                              tint: .white, trailingTint: HP.ok, hold: 3.5,

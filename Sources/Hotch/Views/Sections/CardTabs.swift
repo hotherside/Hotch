@@ -422,19 +422,21 @@ struct CompactAITab: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let groups = self.groups
+        let compact = groups.count >= 3
+        VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             if groups.isEmpty {
                 Text("No AI accounts switched on").font(.system(size: CT.body, weight: .semibold))
-                Text("Claude Code and Codex sessions appear here as they run.")
+                Text("Claude Code, Codex and Antigravity sessions appear here as they run.")
                     .font(.system(size: CT.caption)).foregroundStyle(HP.text3)
                 Button("Connect an account", action: nav.openSettings).buttonStyle(PillButtonStyle())
             }
             ForEach(groups, id: \.self) { id in
-                if id != groups.first { CardRule().padding(.vertical, 3) }
+                if id != groups.first { CardRule().padding(.vertical, compact ? 1 : 3) }
                 ProviderGroup(usage: store.usages.first { $0.providerID == id }, providerID: id,
                               sessions: sessions.filter { $0.providerID == id },
                               history: history, now: now, nav: nav,
-                              inspecting: inspected != nil, windowLabel: windowLabel)
+                              inspecting: inspected != nil, windowLabel: windowLabel, compact: compact)
             }
         }
         .padding(.horizontal, 2)
@@ -452,11 +454,12 @@ struct ProviderGroup: View {
     @Environment(\.usageDisplayMode) private var mode
     let inspecting: Bool
     let windowLabel: String?
+    let compact: Bool
     private var identity: ProviderIdentity { ProviderIdentity.identity(for: providerID) }
     private var name: String { usage?.displayName ?? Fmt.humanize(key: providerID) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: compact ? 3 : 5) {
             if !inspecting {
                 if let usage {
                     Button { nav.inspectUsage(providerID, usage.tightestWindow?.shortWindowLabel) } label: {
@@ -470,13 +473,14 @@ struct ProviderGroup: View {
             }
             if let usage { usageBody(usage) }
             if !sessions.isEmpty {
-                CardRule().padding(.vertical, 3)
-                if inspecting {
-                    Text("Sessions").font(.system(size: CT.title, weight: .semibold)).foregroundStyle(HP.text)
+                if !compact { CardRule().padding(.vertical, 3) }
+                if inspecting || providerID == "gemini" {
+                    Text(providerID == "gemini" ? "Antigravity sessions" : "Sessions")
+                        .font(.system(size: CT.title, weight: .semibold)).foregroundStyle(HP.text)
                 }
                 VStack(spacing: 0) {
                     ForEach(sessions) { session in
-                        CardSessionRow(session: session, now: now) { nav.jump(session) }
+                        CardSessionRow(session: session, now: now, compact: compact) { nav.jump(session) }
                     }
                 }
             }
@@ -514,7 +518,7 @@ struct ProviderGroup: View {
                 let reading = WindowReading(window: window, providerID: providerID, history: history,
                                             now: now, mode: mode)
                 PlanWindowRow(reading: reading, color: identity.accent, now: now, stale: stale,
-                              selected: inspecting && !stale && window == selected) {
+                              selected: inspecting && !stale && window == selected, compact: compact) {
                     nav.inspectUsage(providerID, window.shortWindowLabel)
                 }
             }
@@ -565,24 +569,39 @@ struct ProviderGroup: View {
 struct CardSessionRow: View {
     let session: AgentSession
     let now: Date
+    let compact: Bool
     var action: () -> Void
 
     @Environment(\.usageDisplayMode) private var mode
     private var identity: ProviderIdentity { ProviderIdentity.identity(for: session.providerID) }
     private var live: Bool { session.activity <= .shell }
     private var needsYou: Bool { session.activity == .needsInput }
+    private var canJump: Bool {
+        SessionHandoffPolicy.canAttemptHandoff(pid: session.pid, surface: session.surface)
+    }
 
     var body: some View {
-        Button(action: action) {
-            Group {
-                if live { liveRow } else { quietRow }
+        let content = Group {
+            if live && (needsYou || session.step != nil || (!compact && session.providerID != "gemini")) {
+                liveRow
+            } else {
+                summaryRow
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(RowButtonStyle())
-        .help(needsYou ? (session.waitingFor ?? "Go to the session") : "Open in \(session.surface ?? "its app")")
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens \(session.surface ?? "the session’s app")")
+        .contentShape(Rectangle())
+
+        if canJump {
+            Button(action: action) {
+                content
+            }
+            .buttonStyle(RowButtonStyle())
+            .help(needsYou ? (session.waitingFor ?? "Go to the session") : "Open in \(session.surface ?? "its app")")
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens \(session.surface ?? "the session’s app")")
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+        }
     }
 
     private var liveRow: some View {
@@ -604,15 +623,20 @@ struct CardSessionRow: View {
         .frame(minHeight: 44)
     }
 
-    private var quietRow: some View {
-        HStack(spacing: 8) {
-            Text(session.name).font(.system(size: CT.body)).foregroundStyle(HP.text2).lineLimit(1)
-            Spacer(minLength: 6)
-            Text([AgentStatus.word(session), Fmt.ago(session.lastEventAt, now: now)]
-                    .compactMap { $0 }.joined(separator: " \u{00B7} "))
+    private var summaryRow: some View {
+        HStack(spacing: 6) {
+            Text(session.name).font(.system(size: CT.body, weight: live ? .medium : .regular))
+                .foregroundStyle(live ? HP.text : HP.text2).lineLimit(1)
+            Spacer(minLength: 4)
+            if live {
+                SessionStatusLabel(word: AgentStatus.word(session), dot: dotColor, text: wordColor)
+                    .fixedSize()
+            }
+            Text(live ? contextCaption : [AgentStatus.word(session), Fmt.ago(session.lastEventAt, now: now)]
+                    .compactMap { $0 }.joined(separator: " · "))
                 .font(.system(size: 10.5)).foregroundStyle(HP.text3).lineLimit(1).fixedSize()
         }
-        .frame(minHeight: 28)
+        .frame(minHeight: compact ? 24 : 28)
     }
 
     @ViewBuilder

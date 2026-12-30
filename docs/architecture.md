@@ -14,7 +14,7 @@ Hotch is a Swift Package that builds a menu-bar macOS app and a small helper exe
 
 ## Data flow and boundaries
 
-The app reads provider credentials or local client status from the current user's machine. Claude usage is requested from Claude Code's local interface; Codex usage and thread metadata are read through the installed Codex app-server and local session files. Grok, Kimi, and DeepSeek use vendor account APIs when configured. These paths provide account usage or billing data; they do not submit prompts for inference. Session files can contain conversation content, so parsers should extract only the fields the UI needs and must not transmit transcript text.
+The app reads provider credentials or local client status from the current user's machine. Claude usage is requested from Claude Code's local interface; Codex usage and thread metadata are read through the installed Codex app-server and local session files; Gemini usage and Antigravity session summaries are requested from the local Antigravity CLI (`agy usage --json` and `agy conversations list`, with stat-only `.db` / `.db-wal` modification times for recency). Grok, Kimi, and DeepSeek use vendor account APIs when configured. These paths provide account usage or billing data; they do not submit prompts for inference. Session files can contain conversation content, so parsers should extract only the fields the UI needs and must not transmit transcript text.
 
 The edge, floating and menu bar cards use `CompactCard`. Home and the edge tab show each provider's most consumed window. Selecting a provider on Home or a window on AI opens the provider detail. Selecting another window switches the chart while preserving the return destination. Reselecting AI shows all providers.
 

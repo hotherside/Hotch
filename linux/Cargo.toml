@@ -35,9 +35,9 @@ copyright = "2026 Hojae Jung"
 license-file = ["../LICENSE", "0"]
 section = "utils"
 extended-description = """\
-Claude and Codex plan usage, live Claude Code and Codex sessions, and CPU, \
-memory and battery, as a GNOME top-bar panel or floating pill, a tray icon on \
-other desktops, and a CLI. Linux port of the Hotch macOS app."""
+Claude, Codex and Gemini plan usage, live Claude Code, Codex and Antigravity \
+sessions, and CPU, memory and battery, as a GNOME top-bar panel or floating \
+pill, a tray icon on other desktops, and a CLI. Linux port of the Hotch macOS app."""
 assets = [
     ["target/release/hotch", "usr/bin/", "755"],
     ["gnome-extension/metadata.json", "usr/share/gnome-shell/extensions/hotch@hotherside.com/", "644"],

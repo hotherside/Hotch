@@ -48,6 +48,17 @@ enum PlanUsageCheck {
         check("home and detail choose the most consumed window", tightest?.shortWindowLabel == "5h")
         check("both display directions match the meter",
               tightest?.fillShare(.used) == 0.63 && tightest?.fillShare(.remaining) == 0.37)
+        let sessions = SessionStore()
+        let others = Snapshot.demoSessions(now: now)
+        let chat = AntigravityCLI.Conversation(id: "test-123", title: "Fixture", modifiedAt: now, isActive: true)
+        sessions.antigravityEnabled = true
+        sessions.sessions = others + SessionScanner.antigravitySessions([chat], now: now)
+        AntigravitySessionCache.shared.store([chat], at: now)
+        sessions.antigravityEnabled = false
+        check("switching Gemini off removes only its own chats and clears their cache",
+              sessions.sessions == others &&
+              AntigravitySessionCache.shared.current(now: now, refresh: false).conversations.isEmpty)
+
         let pages = PopoverPageModel()
         pages.inspectUsage(usage.providerID, windowLabel: "5h")
         pages.inspectUsage(usage.providerID, windowLabel: "7d")

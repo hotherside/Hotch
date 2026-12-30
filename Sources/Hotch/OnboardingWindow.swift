@@ -309,11 +309,14 @@ struct OnboardingView: View {
             HStack {
                 Text("Providers on this Mac").font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button("Check Again") { refreshReadiness() }
-                    .controlSize(.small)
+                Button("Check Again") {
+                    _ = AntigravityCLI.locate(maxAge: 0)
+                    refreshReadiness()
+                }
+                .controlSize(.small)
             }
             if readyIDs.isEmpty {
-                Text("No signed-in provider found yet. Connect Claude Code, Codex or an API key in Settings whenever you’re ready.")
+                Text("No signed-in provider found yet. Connect Claude Code, Codex, Gemini or an API key in Settings whenever you’re ready.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

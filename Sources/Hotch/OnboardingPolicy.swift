@@ -36,7 +36,7 @@ enum OnboardingPolicy {
 enum WelcomeCopy {
     static let greeting = "Hello, welcome to Hotch."
     static let paragraphs = [
-        "Hotch is a small companion for your Mac. It keeps your AI plan usage, your Claude Code and Codex sessions, and how your Mac is doing in one quiet place, ready for a glance.",
+        "Hotch is a small companion for your Mac. It keeps your AI plan usage, your coding sessions, and how your Mac is doing in one quiet place, ready for a glance.",
         "It stays out of the way until you need it, and lets you know when an agent finishes or needs you. Your settings and history stay on this Mac, and there’s no account to create.",
         "Setup takes about a minute. I hope Hotch makes your days a little calmer.",
     ]

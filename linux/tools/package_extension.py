@@ -9,7 +9,7 @@ SOURCE = ROOT / "gnome-extension"
 VERSION = json.loads((SOURCE / "metadata.json").read_text())["version-name"]
 output = ROOT / "target" / f"hotch-gnome-{VERSION}.zip"
 output.parent.mkdir(parents=True, exist_ok=True)
-files = ["metadata.json", "extension.js", "data.js", "model.js", "stylesheet.css", "icons/claude.svg", "icons/codex.svg"]
+files = ["metadata.json", "extension.js", "data.js", "model.js", "stylesheet.css", "icons/claude.svg", "icons/codex.svg", "icons/gemini.svg"]
 with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
     for name in files:
         archive.write(SOURCE / name, name)

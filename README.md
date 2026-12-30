@@ -1,6 +1,6 @@
 # Hotch
 
-Hotch is a native macOS companion for a glance at AI plan usage, active Claude Code and Codex work, and Mac activity. Keep it on a screen edge, by the Dock, around the notch, floating on your desktop, or in the menu bar. It is built with Swift and SwiftUI, targets macOS 14 or later, and its one third-party package is [Sparkle](https://sparkle-project.org), which keeps the Mac app up to date.
+Hotch is a native macOS companion for a glance at AI plan usage, Claude Code, Codex and Antigravity sessions, and Mac activity. Keep it on a screen edge, by the Dock, around the notch, floating on your desktop, or in the menu bar. It is built with Swift and SwiftUI, targets macOS 14 or later, and its one third-party package is [Sparkle](https://sparkle-project.org), which keeps the Mac app up to date.
 
 [![A pointer opens Hotch on the right edge, checks Claude usage history and visits the AI, Mac and Desk tabs before an alert appears](docs/marketing/video/hotch-tour.gif)](docs/marketing/video/hotch-tour.mp4)
 
@@ -8,7 +8,15 @@ The real app on demo data, filmed from its own windows. [Watch the full tour](do
 
 **Try it:** [Download for macOS](https://github.com/hotherside/Hotch/releases/latest) · [Build from source](#build-from-source) · [Report a bug](https://github.com/hotherside/Hotch/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
-> **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
+> **Project status:** Hotch is an independent project and is not affiliated with Apple, Anthropic, OpenAI, Google, xAI, Moonshot AI, or DeepSeek. Provider data and availability depend on vendor accounts and interfaces, which can change.
+
+## Gemini and Antigravity in the source build
+
+Hotch can now show Gemini plan usage and Antigravity sessions on macOS and experimental Linux. This work builds on [Oliver Kriska’s contribution](https://github.com/hotherside/Hotch/pull/10). The published 2.7.8 download predates this feature.
+
+1. [Install Antigravity CLI](https://antigravity.google/docs/install/?tab=cli) and run `agy login` with your Google account. Check that `agy usage --json` reports your plan. [Google’s quota guide](https://antigravity.google/docs/cli/commands/usage/) explains which accounts show limits. Gemini API keys do not provide this reading.
+2. Turn on **Gemini** in **Settings → Providers**. On the Mac, choose **Gemini** under **Show on the tab** if you want its dial on the edge or beside the Dock.
+3. Open **Gemini** to see the five-hour and weekly limits, reset times and recent Antigravity sessions. An open chat with recent changes appears as working. After 90 seconds without changes it appears as idle. Hotch estimates this from activity and cannot tell whether a tool is waiting for approval.
 
 ## New in 2.7.8
 
@@ -27,7 +35,7 @@ In **Settings → Where Hotch lives → Screen edge**, choose **Detailed** on ei
 
 Choose **Used** or **Remaining** once in **Settings → Display → Meters show**. It applies to plan usage, CPU and RAM. With Remaining, 24% CPU use shows as 76% idle, and 59% memory use shows as 41% left. Memory left includes reclaimable cache. Pressure warnings still follow macOS.
 
-Open Claude or Codex to compare plan windows, see when each resets and check an estimate against your actual usage. Select a window for the last 90 minutes in five-minute intervals. Missing readings leave a gap in the chart.
+With three or more providers, the AI tab shows plan limits and reset times in compact rows. Open Claude, Codex or Gemini to compare plan windows, see when each resets and check an estimate against your actual usage. Select a window for the last 90 minutes in five-minute intervals. Missing readings leave a gap in the chart.
 
 Use **⌥⌘H** to keep the card open while your pointer is elsewhere. The shortcut can be switched off in Settings.
 
@@ -49,13 +57,13 @@ Liquid Glass follows your Mac’s appearance. It uses native glass on macOS 26 a
 
 ## Features
 
-- Usage windows for Claude and Codex, plus optional balance or usage sources for Grok, Kimi, and DeepSeek.
-- Live Claude Code and Codex session summaries, nested under each provider's usage, with a shortcut to bring the related app to the front. Claude Code sessions also show the step they are on, or the command waiting for your approval. This brings forward the app surface; it does not guarantee opening a particular thread.
+- Usage windows for Claude, Codex, and Gemini, plus optional balance or usage sources for Grok, Kimi, and DeepSeek.
+- Live Claude Code, Codex, and Antigravity session summaries, nested under each provider's usage. Select a session to bring its app forward when Hotch can identify the host. Antigravity rows are read-only. Claude Code sessions also show the step they are on, or the command waiting for your approval. A shortcut opens the app and may leave another thread selected.
 - CPU, memory, network, disk, battery, process, and optional hardware sensor readings.
 - A Focus timer or stopwatch with explicit controls and a persistent clock on your selected companion.
 - Discoverable Backpack mode for keeping agents awake with the lid closed, with one-time helper approval and automatic limits.
 - Optional in-memory clipboard history and brief alerts.
-- Six homes: a tab on the left, right or bottom edge with the readouts you choose (Claude, Codex, Sessions, Memory and CPU, and a running Focus clock); the original Notch view; a floating pill or orb; or the menu bar only.
+- Six homes: a tab on the left, right or bottom edge with the readouts you choose (Claude, Codex, Gemini, Sessions, Memory and CPU, and a running Focus clock); the original Notch view; a floating pill or orb; or the menu bar only.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/screenshots/homes-dark.jpg">
@@ -98,7 +106,7 @@ Prefer to build it yourself? See [Build from source](#build-from-source).
 
 ### Experimental Linux support
 
-Linux has a separate Rust backend and GNOME Shell frontend. It now includes Settings, top-bar/pill/orb/screen-edge placements, light/dark appearance, Focus, and optional in-memory clipboard history on GNOME 48–50. Other Linux desktops use a simpler tray with shared preferences through `hotch settings`. It supports Claude and Codex; macOS-specific integration and additional providers remain unavailable. See the [Linux installation guide and feature matrix](linux/README.md) for the supported combinations and current limitations.
+Linux has a separate Rust backend and GNOME Shell frontend. It now includes Settings, top-bar/pill/orb/screen-edge placements, light/dark appearance, Focus, and optional in-memory clipboard history on GNOME 48–50. Other Linux desktops use a simpler tray with shared preferences through `hotch settings`. It supports Claude, Codex, and Gemini (via Antigravity CLI); macOS-specific integration and additional providers remain unavailable. See the [Linux installation guide and feature matrix](linux/README.md) for the supported combinations and current limitations.
 
 Hotch 2.7.8 changes the Mac app only. The experimental Linux packages and extension ZIP are available in [2.6.1](https://github.com/hotherside/Hotch/releases/tag/v2.6.1).
 
@@ -116,17 +124,17 @@ The app bundle is created at `build/Hotch.app`. `make run` builds it and launche
 
 ## Connect providers
 
-On first launch, a short welcome letter introduces Hotch. One setup screen then helps you choose placement, detects configured providers, and offers optional clipboard history, and Hotch points to where it now lives when you finish. You can replay the welcome from Settings. Open Settings from the Hotch menu bar item or card to configure providers. Claude reads plan usage through Claude Code, which must be installed and signed in. Codex reads usage and thread metadata through the Codex app-server; the Codex app/CLI and a signed-in account are needed. Grok, Kimi, and DeepSeek are optional and require the corresponding vendor API key; Grok also needs a team ID. Provider credentials are sent to their respective vendor to request usage or balance data. These requests do not run model inference.
+On first launch, a short welcome letter introduces Hotch. One setup screen then helps you choose placement, detects configured providers, and offers optional clipboard history, and Hotch points to where it now lives when you finish. You can replay the welcome from Settings. Open Settings from the Hotch menu bar item or card to configure providers. Claude reads plan usage through Claude Code, which must be installed and signed in. Codex reads usage and thread metadata through the Codex app-server; the Codex app/CLI and a signed-in account are needed. Gemini reads plan usage through the Antigravity CLI (`agy`), which must be installed and signed in. Grok, Kimi, and DeepSeek are optional and require the corresponding vendor API key; Grok also needs a team ID. Provider credentials are sent to their respective vendor to request usage or balance data. These requests do not run model inference.
 
 Data sources and setup details can change with vendor software and account plans. Check the provider's status in Settings if a row cannot connect.
 
 ## Privacy and data handling
 
-Hotch is local-first: its settings, usage history, and session summaries are stored on your Mac. To provide live readings, it makes account or billing requests to the configured provider, and launches the installed Claude Code or Codex client where required. Those vendors receive the requests they need to answer. Hotch does not submit prompts for model inference. On macOS it also asks `hotch.hotherside.com` once a day whether a newer Hotch exists; that request names only the Hotch and Sparkle versions, and you can turn it off in Settings → App updates. An update itself is downloaded from GitHub only when you choose Install or turn on automatic installs. See [Software updates](SHARING.md#software-updates-macos).
+Hotch is local-first: its settings, usage history, and session summaries are stored on your Mac. To provide live readings, it makes account or billing requests to the configured provider, and launches the installed Claude Code, Codex or Antigravity client where required. Those vendors receive the requests they need to answer. Hotch does not submit prompts for model inference. On macOS it also asks `hotch.hotherside.com` once a day whether a newer Hotch exists; that request names only the Hotch and Sparkle versions, and you can turn it off in Settings → App updates. An update itself is downloaded from GitHub only when you choose Install or turn on automatic installs. See [Software updates](SHARING.md#software-updates-macos).
 
 The experimental Linux port also asks GitHub's public releases API once a day whether a newer Linux release exists, sending only its version in the User-Agent. It never downloads or installs anything. Turn the check off in its Settings or with `hotch settings set updateChecks false`.
 
-Hotch reads local Claude Code and Codex session metadata to show session titles, status, and context usage. Those local logs may contain conversation content; Hotch parses them locally and does not upload transcripts. Provider requests and the vendor clients remain subject to their own privacy policies.
+Hotch reads local Claude Code and Codex session metadata to show titles, status and context usage. Those logs may contain conversation content. Hotch parses them locally and does not upload transcripts. Antigravity titles come from [the CLI conversation list](https://antigravity.google/docs/cli/conversations/) and can include a preview of your first prompt. Hotch checks file modification times for recency without opening Antigravity databases. Provider requests and the vendor clients remain subject to their own privacy policies.
 
 Optional clipboard history stores up to five recent text items in memory only, truncates long text, and skips pasteboard writes marked concealed, transient, or autogenerated. Quitting or disabling the feature clears its in-memory list. Review [Privacy and data handling](SHARING.md) for more detail.
 

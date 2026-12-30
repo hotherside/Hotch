@@ -15,7 +15,7 @@ struct AgentsSection: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No agent sessions right now")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(HP.text)
-                    Text("Claude Code (desktop, terminal, VS Code) and Codex appear here as they run.")
+                    Text("Claude Code, Codex and Antigravity sessions appear here as they run.")
                         .font(.system(size: 11.5)).foregroundStyle(HP.text3)
                 }
                 .padding(.top, 8)

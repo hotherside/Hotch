@@ -14,6 +14,12 @@ test('failed refresh preserves successful timestamp and exposes error', () => {
     assert.equal(good.error, null);
 });
 
+test('Gemini sign-out clears a previous account reading immediately', () => {
+    const previous = {...good, provider: 'gemini'};
+    const signedOut = {...failure, provider: 'gemini', needsSetup: true};
+    assert.deepEqual(mergeUsage([signedOut], [previous], 160), [signedOut]);
+});
+
 test('repeated failures cannot extend the cache lifetime', () => {
     const first = mergeUsage([failure], [good], 160);
     assert.deepEqual(mergeUsage([failure], first, 100 + MAX_USAGE_AGE), [failure]);

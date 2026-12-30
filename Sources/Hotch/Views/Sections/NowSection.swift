@@ -47,7 +47,7 @@ struct NowSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("No AI accounts connected yet")
                             .font(.system(size: 13, weight: .semibold)).foregroundStyle(HP.text)
-                        Text("Sign in to Claude Code or Codex in Settings")
+                        Text("Sign in to Claude Code, Codex or Antigravity in Settings")
                             .font(.system(size: 11.5)).foregroundStyle(HP.text3)
                     }
                     Spacer()

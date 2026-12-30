@@ -13,7 +13,7 @@ import SwiftUI
 ///  - apiKey:     the user pastes a key from the vendor console (Grok, Kimi,
 ///                DeepSeek). Stored in Hotch's own support folder.
 ///  - cli:        the vendor's own CLI already holds a credential; Hotch asks
-///                it, read-only (Codex).
+///                it, read-only (Codex and Antigravity).
 struct ProviderConfig: Identifiable {
     /// A CLI-backed provider's current state, in the words the user needs.
     ///
@@ -66,6 +66,19 @@ enum ProviderCatalog {
                 return .init(text: "Codex CLI installed, but not signed in. Run this once:",
                              ready: false,
                              command: "codex")
+            }
+        })),
+        ProviderConfig(id: "gemini", name: "Gemini", auth: .cli(status: {
+            switch GeminiProvider.readiness() {
+            case .ready:
+                return .init(text: "Usage and sessions from Antigravity CLI.", ready: true)
+            case .cliMissing:
+                return .init(text: "Install Antigravity CLI (agy), then sign in with your Google account.",
+                             ready: false)
+            case .notSignedIn:
+                return .init(text: "Sign in to Antigravity with your Google account.",
+                             ready: false,
+                             command: "agy login")
             }
         })),
         ProviderConfig(id: "grok", name: "Grok", auth: .apiKey(
@@ -308,7 +321,7 @@ struct SettingsView: View {
             // Answers two questions that were previously left to be inferred from a
             // blank row: why a CLI is involved at all, and why a provider is on or
             // off without the user having touched the switch.
-            Text("Claude and Codex use your existing CLI sign-ins to read usage. No prompts are sent. Turn off a provider to hide its row.")
+            Text("Claude, Codex and Gemini use your existing CLI sign-ins to read usage. No prompts are sent. Turn off a provider to hide its row.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -384,7 +397,7 @@ struct SettingsView: View {
             }
             .padding(.top, 2)
 
-            Text("Provider requests also respect their minimum polling intervals. API keys stay in Hotch’s support folder and are sent only to their provider. Claude and Codex keep their own sign-in credentials.")
+            Text("Provider requests also respect their minimum polling intervals. API keys stay in Hotch’s support folder and are sent only to their provider. Claude, Codex and Gemini keep their own sign-in credentials.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -607,7 +620,12 @@ struct SettingsView: View {
             }
 
         case .cli:
-            EmptyView()
+            if config.id == "gemini", GeminiProvider.readiness() == .cliMissing,
+               let instructions = URL(string: "https://antigravity.google/docs/install/?tab=cli") {
+                Link("Setup guide", destination: instructions)
+                    .font(.system(size: 11))
+                    .fixedSize()
+            }
 
         case .apiKey:
             if editingID == config.id {

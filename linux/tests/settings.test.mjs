@@ -13,7 +13,7 @@ test('CLI preferences persist privately and disabling providers prevents CLI exe
     const run = args => JSON.parse(execFileSync(binary, args, {env, timeout: 10000, encoding: 'utf8'}));
     try {
         mkdirSync(env.PATH, {recursive: true});
-        for (const name of ['claude', 'codex'])
+        for (const name of ['claude', 'codex', 'agy'])
             writeFileSync(join(env.PATH, name), `#!/bin/sh\nprintf called > '${join(home, 'called')}'\nexit 1\n`, {mode: 0o755});
         const config = run(['settings', 'set', 'providers', '[]']);
         assert.deepEqual(config.settings.providers, []);

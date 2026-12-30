@@ -3,7 +3,7 @@ export const MAX_USAGE_AGE = 2 * 60 * 60;
 
 export function mergeUsage(fresh, previous, now) {
     return fresh.map(u => {
-        if (u.windows.length || !u.error)
+        if (u.needsSetup || u.windows.length || !u.error)
             return u;
         const old = previous.find(o => o.provider === u.provider);
         if (old?.windows.length && Number.isFinite(old.fetchedAt) && now - old.fetchedAt < MAX_USAGE_AGE)

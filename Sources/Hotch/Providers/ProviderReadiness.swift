@@ -27,6 +27,8 @@ enum ProviderReadiness {
             return false
         case "codex":
             return CodexProvider.readiness() == .ready
+        case "gemini":
+            return GeminiProvider.readiness() == .ready
         case "grok":
             // A key with no team id cannot address the billing API, so it is not
             // yet a working setup.

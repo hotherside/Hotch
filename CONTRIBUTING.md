@@ -59,6 +59,6 @@ These commands use injected demo data without requesting provider usage:
 swift tools/render-demo.swift build/story docs/marketing/screenshots/native-tour.gif
 ```
 
-Available fixtures: `rich`, `empty`, `stale`, `disconnected`, `highpressure`, `needsinput`. Omit `--snapshot-dark` for light mode. Use `--snapshot-page now|ai|agents|mac|focus|clipboard` to select an overview page. Keep screenshots free of real sessions, clipboard text and account details.
+Available fixtures: `rich`, `gemini`, `empty`, `stale`, `disconnected`, `highpressure`, `needsinput`. Omit `--snapshot-dark` for light mode. Use `--snapshot-page now|ai|agents|mac|focus|clipboard` to select an overview page. Combine `--snapshot-fixture gemini` with `--snapshot-page ai` for the Gemini detail and Antigravity sessions. Keep screenshots free of real sessions, clipboard text and account details.
 
 `Hotch --demo-tour` runs the real app on the same demo data and plays a fixed sequence for screen recordings; it keeps its placements in a scratch preferences domain and never touches yours. The README reel is recorded from it with `tools/record-tour.swift`; [Showcase/README.md](Showcase/README.md) describes the whole pipeline.
